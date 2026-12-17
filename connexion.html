@@ -3,22 +3,24 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="color-scheme" content="dark">
-  <meta name="theme-color" content="#07060f">
-  <meta name="description" content="JS Labo Pharmacie : gérez votre stock, vos dates de péremption et vos ventes, depuis un téléphone ou un ordinateur.">
+  <meta name="color-scheme" content="light">
+  <meta name="theme-color" content="#F4F8F2">
+  <meta name="description" content="JS Labo Pharmacie : gérez votre stock, vos dates de péremption, vos ventes et vos dettes clients, depuis un téléphone ou un ordinateur.">
   <title>JS Labo Pharmacie</title>
-  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect x='4' y='20' width='56' height='24' rx='12' fill='%237c5cff'/%3E%3Crect x='4' y='20' width='28' height='24' rx='12' fill='%23fff'/%3E%3Crect x='20' y='20' width='12' height='24' fill='%23fff'/%3E%3C/svg%3E">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect x='4' y='20' width='56' height='24' rx='12' fill='%2317935A'/%3E%3Crect x='4' y='20' width='28' height='24' rx='12' fill='%23fff'/%3E%3Crect x='20' y='20' width='12' height='24' fill='%23fff'/%3E%3C/svg%3E">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="style.css?v=1">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet">
+  <!-- Thème choisi (clair / sombre) appliqué avant l'affichage pour éviter un clignotement -->
+  <script>try{var t=localStorage.getItem("jsl-theme");if(t==="sombre"||t==="clair")document.documentElement.setAttribute("data-theme",t);}catch(e){}</script>
+  <link rel="stylesheet" href="style.css?v=2">
 </head>
 <body>
 
   <!-- Icônes (réutilisées partout) -->
   <svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
     <defs>
-      <symbol id="i-dash" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="9" rx="1.8"/><rect x="14" y="3" width="7" height="5" rx="1.8"/><rect x="14" y="12" width="7" height="9" rx="1.8"/><rect x="3" y="16" width="7" height="5" rx="1.8"/></symbol>
+      <symbol id="i-dash" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="9" rx="2.4"/><rect x="14" y="3" width="7" height="5" rx="2.4"/><rect x="14" y="12" width="7" height="9" rx="2.4"/><rect x="3" y="16" width="7" height="5" rx="2.4"/></symbol>
       <symbol id="i-box" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M10.5 20.5l-7-7a4.95 4.95 0 017-7l7 7a4.95 4.95 0 01-7 7z"/><path d="M8.5 8.5l7 7"/></symbol>
       <symbol id="i-cart" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="20" r="1.5"/><circle cx="18" cy="20" r="1.5"/><path d="M2 3h3l2.7 12.4a2 2 0 002 1.6h7.7a2 2 0 002-1.5L21 8H6"/></symbol>
       <symbol id="i-gear" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h8M18 6h2M4 12h2M12 12h8M4 18h10M20 18h0"/><circle cx="15" cy="6" r="2.2"/><circle cx="9" cy="12" r="2.2"/><circle cx="17" cy="18" r="2.2"/></symbol>
@@ -32,6 +34,10 @@
       <symbol id="i-close" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></symbol>
       <symbol id="i-edit" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 013 3L7 19l-4 1 1-4z"/></symbol>
       <symbol id="i-trash" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6M10 11v6M14 11v6"/></symbol>
+      <symbol id="i-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></symbol>
+      <symbol id="i-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.8A9 9 0 1111.2 3a7 7 0 009.8 9.8z"/></symbol>
+      <symbol id="i-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></symbol>
+      <symbol id="i-mail" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="3.5"/><path d="M3.5 7.5l8.5 6 8.5-6"/></symbol>
     </defs>
   </svg>
 
@@ -39,21 +45,22 @@
 
   <!-- ====================== CHARGEMENT ====================== -->
   <div id="view-loading" class="view-loading" role="status" aria-live="polite">
-    <img src="logo-js-labo.png" alt="" class="loading-logo" width="120" height="81">
+    <span class="logo logo-loading" role="img" aria-label="JS Labo"></span>
     <p>Chargement…</p>
   </div>
 
-  <!-- ====================== CONNEXION ====================== -->
+  <!-- ====================== PORTAIL (connexion) ====================== -->
   <div id="view-auth" class="auth" hidden>
     <div class="capsules" id="capsules" aria-hidden="true"></div>
 
     <div class="auth-inner">
-      <img src="logo-js-labo.png" alt="JS Labo" class="auth-logo" width="150" height="102">
-      <h1 class="auth-title">Gestion de pharmacie</h1>
-      <p class="auth-lead">Stock, péremptions et ventes, au même endroit.</p>
+      <span class="logo logo-auth" role="img" aria-label="JS Labo"></span>
 
       <!-- Connexion / Inscription -->
       <section id="panel-auth" class="glass auth-card">
+        <h1 class="auth-titre" id="auth-titre">Bon retour parmi nous.</h1>
+        <p class="auth-lead" id="auth-lead">Connectez-vous pour retrouver votre pharmacie.</p>
+
         <div class="tabs" role="tablist" aria-label="Accès à votre espace">
           <button type="button" id="tab-login" class="tab is-active" role="tab" aria-selected="true" aria-controls="form-login">Connexion</button>
           <button type="button" id="tab-signup" class="tab" role="tab" aria-selected="false" aria-controls="form-signup" tabindex="-1">S'inscrire</button>
@@ -61,11 +68,13 @@
 
         <form id="form-login" class="form" novalidate role="tabpanel" aria-labelledby="tab-login">
           <label for="login-email">Adresse e-mail</label>
-          <input id="login-email" name="email" type="email" autocomplete="username" inputmode="email" autocapitalize="none" spellcheck="false" required>
+          <div class="champ">
+            <input id="login-email" name="email" type="email" autocomplete="username" inputmode="email" autocapitalize="none" spellcheck="false" placeholder="vous@exemple.com" required>
+          </div>
 
           <label for="login-password">Mot de passe</label>
-          <div class="champ-mdp">
-            <input id="login-password" name="password" type="password" autocomplete="current-password" required>
+          <div class="champ champ-mdp">
+            <input id="login-password" name="password" type="password" autocomplete="current-password" placeholder="Votre mot de passe" required>
             <button type="button" class="oeil" data-oeil="login-password" aria-label="Afficher le mot de passe" aria-pressed="false"><svg class="ico"><use href="#i-eye"/></svg></button>
           </div>
 
@@ -77,16 +86,24 @@
 
         <form id="form-signup" class="form" novalidate hidden role="tabpanel" aria-labelledby="tab-signup">
           <label for="signup-nom">Nom de la pharmacie</label>
-          <input id="signup-nom" name="organization" type="text" autocomplete="organization" required>
+          <div class="champ">
+            <input id="signup-nom" name="organization" type="text" autocomplete="organization" required>
+          </div>
 
           <label for="signup-ville">Ville</label>
-          <input id="signup-ville" name="city" type="text" autocomplete="address-level2" required>
+          <div class="champ">
+            <input id="signup-ville" name="city" type="text" autocomplete="address-level2" required>
+          </div>
 
           <label for="signup-email">Adresse e-mail</label>
-          <input id="signup-email" name="email" type="email" autocomplete="email" inputmode="email" autocapitalize="none" spellcheck="false" required>
+          <div class="champ champ-coche">
+            <input id="signup-email" name="email" type="email" autocomplete="email" inputmode="email" autocapitalize="none" spellcheck="false" placeholder="vous@exemple.com" aria-describedby="signup-email-aide" required>
+            <span class="coche" id="signup-email-coche" aria-hidden="true"><svg class="ico"><use href="#i-check"/></svg></span>
+          </div>
+          <p class="aide-bloc" id="signup-email-aide" role="status" aria-live="polite"></p>
 
           <label for="signup-password">Mot de passe <span class="aide">(6 caractères minimum)</span></label>
-          <div class="champ-mdp">
+          <div class="champ champ-mdp">
             <input id="signup-password" name="new-password" type="password" autocomplete="new-password" minlength="6" required>
             <button type="button" class="oeil" data-oeil="signup-password" aria-label="Afficher le mot de passe" aria-pressed="false"><svg class="ico"><use href="#i-eye"/></svg></button>
           </div>
@@ -107,7 +124,7 @@
           Continuer avec Google
         </button>
         <p class="msg" id="google-msg" role="status" aria-live="polite"></p>
-        <p class="legal">En continuant avec Google, vous acceptez nos <a href="conditions.html" target="_blank" rel="noopener">conditions</a> et notre <a href="confidentialite.html" target="_blank" rel="noopener">politique de confidentialité</a>.</p>
+        <p class="legal">En continuant, vous acceptez nos <a href="conditions.html" target="_blank" rel="noopener">conditions</a> et notre <a href="confidentialite.html" target="_blank" rel="noopener">politique de confidentialité</a>.</p>
       </section>
 
       <!-- Mot de passe oublié -->
@@ -116,7 +133,9 @@
         <p class="panel-texte">Saisissez votre adresse e-mail. Nous vous enverrons un lien pour choisir un nouveau mot de passe.</p>
         <form id="form-forgot" class="form" novalidate>
           <label for="forgot-email">Adresse e-mail</label>
-          <input id="forgot-email" type="email" autocomplete="email" inputmode="email" autocapitalize="none" spellcheck="false" required>
+          <div class="champ">
+            <input id="forgot-email" type="email" autocomplete="email" inputmode="email" autocapitalize="none" spellcheck="false" required>
+          </div>
           <button type="submit" class="btn btn-primary btn-block" id="forgot-submit">Envoyer le lien</button>
           <p class="msg" id="forgot-msg" role="status" aria-live="polite"></p>
           <button type="button" class="lien lien-centre" id="link-back">← Retour à la connexion</button>
@@ -129,14 +148,34 @@
         <p class="panel-texte">Choisissez un nouveau mot de passe pour votre compte.</p>
         <form id="form-recovery" class="form" novalidate>
           <label for="rec-password">Nouveau mot de passe <span class="aide">(6 caractères minimum)</span></label>
-          <div class="champ-mdp">
+          <div class="champ champ-mdp">
             <input id="rec-password" type="password" autocomplete="new-password" minlength="6" required>
             <button type="button" class="oeil" data-oeil="rec-password" aria-label="Afficher le mot de passe" aria-pressed="false"><svg class="ico"><use href="#i-eye"/></svg></button>
           </div>
           <label for="rec-confirm">Confirmez le mot de passe</label>
-          <input id="rec-confirm" type="password" autocomplete="new-password" minlength="6" required>
+          <div class="champ">
+            <input id="rec-confirm" type="password" autocomplete="new-password" minlength="6" required>
+          </div>
           <button type="submit" class="btn btn-primary btn-block" id="rec-submit">Enregistrer</button>
           <p class="msg" id="rec-msg" role="status" aria-live="polite"></p>
+        </form>
+      </section>
+
+      <!-- Bienvenue (première connexion avec Google) -->
+      <section id="panel-welcome" class="glass auth-card" hidden>
+        <h2 class="panel-titre">Bienvenue !</h2>
+        <p class="panel-texte">Dernière étape : dites-nous comment s'appelle votre pharmacie et dans quelle ville elle se trouve.</p>
+        <form id="form-welcome" class="form" novalidate>
+          <label for="welcome-nom">Nom de la pharmacie</label>
+          <div class="champ">
+            <input id="welcome-nom" type="text" autocomplete="organization" required>
+          </div>
+          <label for="welcome-ville">Ville</label>
+          <div class="champ">
+            <input id="welcome-ville" type="text" autocomplete="address-level2" required>
+          </div>
+          <button type="submit" class="btn btn-primary btn-block" id="welcome-submit">Commencer</button>
+          <p class="msg" id="welcome-msg" role="status" aria-live="polite"></p>
         </form>
       </section>
 
@@ -149,7 +188,7 @@
 
     <!-- Menu à gauche (ordinateur) -->
     <aside class="sidebar" id="sidebar">
-      <img src="logo-js-labo.png" alt="JS Labo" class="sb-logo" width="120" height="81">
+      <span class="logo logo-sb" role="img" aria-label="JS Labo"></span>
       <nav class="nav" aria-label="Navigation principale">
         <a href="#tableau" data-route="tableau"><svg class="ico"><use href="#i-dash"/></svg><span>Tableau de bord</span></a>
         <a href="#produits" data-route="produits"><svg class="ico"><use href="#i-box"/></svg><span>Produits</span></a>
@@ -161,14 +200,18 @@
           <strong id="sb-nom">Ma pharmacie</strong>
           <span id="sb-ville"></span>
         </div>
-        <button type="button" class="btn btn-ghost btn-block" id="btn-logout"><svg class="ico"><use href="#i-logout"/></svg>Déconnexion</button>
+        <div class="sb-actions">
+          <button type="button" class="icone-btn btn-theme" data-theme-toggle aria-label="Changer d'apparence"><svg class="ico ico-lune"><use href="#i-moon"/></svg><svg class="ico ico-soleil"><use href="#i-sun"/></svg></button>
+          <button type="button" class="btn btn-ghost btn-block" id="btn-logout"><svg class="ico"><use href="#i-logout"/></svg>Déconnexion</button>
+        </div>
       </div>
     </aside>
 
     <!-- Barre du haut (téléphone et tablette) -->
     <header class="topbar-mobile">
-      <img src="logo-js-labo.png" alt="JS Labo" width="64" height="43">
+      <span class="logo logo-top" role="img" aria-label="JS Labo"></span>
       <span class="topbar-titre" id="topbar-titre">Tableau de bord</span>
+      <button type="button" class="icone-btn btn-theme" data-theme-toggle aria-label="Changer d'apparence"><svg class="ico ico-lune"><use href="#i-moon"/></svg><svg class="ico ico-soleil"><use href="#i-sun"/></svg></button>
     </header>
 
     <main id="main" class="main">
@@ -176,21 +219,16 @@
       <!-- ---------- Tableau de bord ---------- -->
       <section id="page-tableau" class="page" hidden aria-labelledby="h-tableau">
         <header class="page-tete">
-          <h1 id="h-tableau" tabindex="-1">Tableau de bord</h1>
-          <p class="sous" id="tb-pharmacie"></p>
+          <h1 id="h-tableau" tabindex="-1">Bonjour</h1>
+          <p class="sous" id="tb-date"></p>
         </header>
 
-        <div class="bandeau" id="bandeau-profil" hidden>
-          <p>Complétez le nom et la ville de votre pharmacie.</p>
-          <a class="btn btn-small btn-primary" href="#parametres">Compléter</a>
-        </div>
-
-        <div class="cartes">
-          <div class="carte"><span class="carte-num" id="st-produits">0</span><span class="carte-label">Produits</span></div>
-          <div class="carte carte-bad"><span class="carte-num" id="st-perimes">0</span><span class="carte-label">Périmés</span></div>
-          <div class="carte carte-warn"><span class="carte-num" id="st-bientot">0</span><span class="carte-label">Expirent sous 30 j</span></div>
-          <div class="carte carte-low"><span class="carte-num" id="st-bas">0</span><span class="carte-label">Stock bas</span></div>
-          <div class="carte carte-ok carte-large"><span class="carte-num" id="st-ventes">0 FCFA</span><span class="carte-label" id="st-ventes-label">Ventes du jour</span></div>
+        <div class="cartes cartes-tableau">
+          <div class="carte carte-ventes"><span class="carte-label" id="st-ventes-label">Ventes du jour</span><span class="carte-num" id="st-ventes">0 FCFA</span></div>
+          <div class="carte"><span class="carte-label">Produits</span><span class="carte-num" id="st-produits">0</span></div>
+          <div class="carte carte-bad"><span class="carte-label">Périmés</span><span class="carte-num" id="st-perimes">0</span></div>
+          <div class="carte carte-warn"><span class="carte-label">Expirent sous 30 j</span><span class="carte-num" id="st-bientot">0</span></div>
+          <div class="carte carte-low"><span class="carte-label">Stock bas</span><span class="carte-num" id="st-bas">0</span></div>
         </div>
 
         <div class="deux-col">
@@ -216,6 +254,7 @@
       <section id="page-produits" class="page" hidden aria-labelledby="h-produits">
         <header class="page-tete">
           <h1 id="h-produits" tabindex="-1">Produits</h1>
+          <p class="sous" id="p-count"></p>
         </header>
 
         <div class="barre-outils">
@@ -223,7 +262,14 @@
             <svg class="ico"><use href="#i-search"/></svg>
             <input id="p-search" type="search" placeholder="Rechercher un produit" aria-label="Rechercher un produit" autocomplete="off">
           </div>
-          <button type="button" class="btn btn-primary" id="btn-ajouter"><svg class="ico"><use href="#i-plus"/></svg><span>Ajouter</span></button>
+          <button type="button" class="btn btn-primary btn-ajout" id="btn-ajouter" aria-label="Ajouter un produit"><svg class="ico"><use href="#i-plus"/></svg><span>Ajouter</span></button>
+        </div>
+
+        <div class="chips" id="p-filtres" role="group" aria-label="Filtrer les produits">
+          <button type="button" class="chip is-active" data-filtre="tous" aria-pressed="true">Tous</button>
+          <button type="button" class="chip" data-filtre="perimes" aria-pressed="false">Périmés</button>
+          <button type="button" class="chip" data-filtre="bientot" aria-pressed="false">Bientôt</button>
+          <button type="button" class="chip" data-filtre="bas" aria-pressed="false">Stock bas</button>
         </div>
 
         <p class="msg" id="p-list-msg" role="status" aria-live="polite"></p>
@@ -250,6 +296,7 @@
         <ul class="liste liste-cartes" id="cards-produits"></ul>
 
         <p class="vide" id="p-empty" hidden></p>
+        <button type="button" class="btn btn-ghost btn-block btn-plus" id="p-plus" hidden>Voir plus</button>
       </section>
 
       <!-- ---------- Ventes ---------- -->
@@ -258,34 +305,43 @@
           <h1 id="h-ventes" tabindex="-1">Ventes</h1>
         </header>
 
-        <div class="cartes cartes-3">
-          <div class="carte carte-ok"><span class="carte-num" id="tot-jour">0 FCFA</span><span class="carte-label" id="tot-jour-label">Aujourd'hui</span></div>
-          <div class="carte carte-ok"><span class="carte-num" id="tot-semaine">0 FCFA</span><span class="carte-label" id="tot-semaine-label">Cette semaine</span></div>
-          <div class="carte carte-ok"><span class="carte-num" id="tot-mois">0 FCFA</span><span class="carte-label" id="tot-mois-label">Ce mois</span></div>
+        <div class="tabs tabs-pages" role="tablist" aria-label="Ventes">
+          <button type="button" class="tab is-active" id="vtab-nouvelle" role="tab" aria-selected="true" aria-controls="vpanel-nouvelle" data-vtab="nouvelle">Nouvelle vente</button>
+          <button type="button" class="tab" id="vtab-histo" role="tab" aria-selected="false" aria-controls="vpanel-histo" data-vtab="histo" tabindex="-1">Historique</button>
+          <button type="button" class="tab" id="vtab-dettes" role="tab" aria-selected="false" aria-controls="vpanel-dettes" data-vtab="dettes" tabindex="-1">Dettes<span class="pastille" id="dt-pastille" hidden>0</span></button>
         </div>
 
-        <div class="deux-col deux-col-ventes">
-          <section class="bloc" aria-labelledby="h-nouvelle">
-            <div class="bloc-tete"><h2 id="h-nouvelle">Nouvelle vente</h2></div>
-
+        <!-- Nouvelle vente -->
+        <div id="vpanel-nouvelle" class="vpanel" role="tabpanel" aria-labelledby="vtab-nouvelle">
+          <section class="bloc bloc-vente">
             <form id="form-vente" class="form" novalidate>
               <div class="row">
                 <div>
-                  <label for="v-prenom">Prénom du client <span class="aide">(facultatif)</span></label>
+                  <label for="v-prenom">Prénom du client</label>
                   <input id="v-prenom" type="text" autocomplete="off">
                 </div>
                 <div>
-                  <label for="v-nom">Nom du client <span class="aide">(facultatif)</span></label>
+                  <label for="v-nom">Nom du client</label>
                   <input id="v-nom" type="text" autocomplete="off">
                 </div>
               </div>
 
-              <label for="v-search">Ajouter un produit</label>
-              <div class="recherche">
-                <svg class="ico"><use href="#i-search"/></svg>
-                <input id="v-search" type="search" placeholder="Tapez le nom du produit" autocomplete="off">
+              <div class="picker-zone">
+                <button type="button" class="btn btn-ghost btn-block btn-ajouter-produit" id="v-ajouter" aria-expanded="false" aria-controls="picker"><svg class="ico"><use href="#i-plus"/></svg>Ajouter un produit</button>
+
+                <div class="picker-fond" id="picker-fond" hidden></div>
+                <div class="picker" id="picker" role="dialog" aria-label="Choisir un produit" hidden>
+                  <div class="picker-tete">
+                    <strong>Votre stock</strong>
+                    <button type="button" class="icone-btn" id="pk-fermer" aria-label="Fermer"><svg class="ico"><use href="#i-close"/></svg></button>
+                  </div>
+                  <div class="recherche">
+                    <svg class="ico"><use href="#i-search"/></svg>
+                    <input id="pk-search" type="search" placeholder="Rechercher un produit" aria-label="Rechercher un produit" autocomplete="off">
+                  </div>
+                  <ul class="picker-liste" id="pk-liste"></ul>
+                </div>
               </div>
-              <ul class="resultats" id="v-results" aria-label="Produits trouvés"></ul>
 
               <h3 class="sous-titre">Panier</h3>
               <ul class="panier" id="v-cart"></ul>
@@ -296,16 +352,51 @@
                 <strong id="v-total">0 FCFA</strong>
               </div>
 
+              <label class="case case-credit">
+                <input type="checkbox" id="v-credit">
+                <span>Vente à crédit <small>(le client paie plus tard)</small></span>
+              </label>
+              <div class="credit-zone" id="v-credit-zone" hidden>
+                <label for="v-verse">Montant versé maintenant (FCFA)</label>
+                <input id="v-verse" type="number" min="0" step="1" value="0" inputmode="numeric">
+                <div class="total-ligne total-reste">
+                  <span>Reste à payer</span>
+                  <strong id="v-reste">0 FCFA</strong>
+                </div>
+                <p class="aide-bloc">Le reste sera inscrit dans le cahier des dettes, au nom du client.</p>
+              </div>
+
               <button type="submit" class="btn btn-primary btn-block" id="v-submit">Enregistrer la vente</button>
               <p class="msg" id="v-msg" role="status" aria-live="polite"></p>
             </form>
           </section>
+        </div>
 
+        <!-- Historique -->
+        <div id="vpanel-histo" class="vpanel" role="tabpanel" aria-labelledby="vtab-histo" hidden>
+          <div class="cartes cartes-3">
+            <div class="carte carte-ok"><span class="carte-label" id="tot-jour-label">Aujourd'hui</span><span class="carte-num" id="tot-jour">0 FCFA</span></div>
+            <div class="carte carte-ok"><span class="carte-label" id="tot-semaine-label">Cette semaine</span><span class="carte-num" id="tot-semaine">0 FCFA</span></div>
+            <div class="carte carte-ok"><span class="carte-label" id="tot-mois-label">Ce mois</span><span class="carte-num" id="tot-mois">0 FCFA</span></div>
+          </div>
           <section class="bloc" aria-labelledby="h-histo">
             <div class="bloc-tete"><h2 id="h-histo">Historique</h2></div>
             <ul class="liste" id="v-historique"></ul>
-            <button type="button" class="btn btn-ghost btn-block" id="v-plus" hidden>Afficher plus</button>
+            <button type="button" class="btn btn-ghost btn-block btn-plus" id="v-plus" hidden>Voir plus</button>
             <p class="msg" id="v-histo-msg" role="status" aria-live="polite"></p>
+          </section>
+        </div>
+
+        <!-- Cahier des dettes -->
+        <div id="vpanel-dettes" class="vpanel" role="tabpanel" aria-labelledby="vtab-dettes" hidden>
+          <div class="cartes cartes-2">
+            <div class="carte carte-low"><span class="carte-label">Total dû par vos clients</span><span class="carte-num" id="dt-total">0 FCFA</span></div>
+            <div class="carte"><span class="carte-label">Dettes en cours</span><span class="carte-num" id="dt-nb">0</span></div>
+          </div>
+          <section class="bloc" aria-labelledby="h-dettes">
+            <div class="bloc-tete"><h2 id="h-dettes">Cahier des dettes</h2></div>
+            <ul class="liste" id="dt-liste"></ul>
+            <p class="msg" id="dt-msg" role="status" aria-live="polite"></p>
           </section>
         </div>
       </section>
@@ -335,11 +426,19 @@
             </form>
           </section>
 
+          <section class="bloc" aria-labelledby="h-apparence">
+            <div class="bloc-tete"><h2 id="h-apparence">Apparence</h2></div>
+            <div class="choix-theme" role="group" aria-label="Apparence">
+              <button type="button" class="choix" data-theme-choix="clair" aria-pressed="true"><svg class="ico"><use href="#i-sun"/></svg>Clair</button>
+              <button type="button" class="choix" data-theme-choix="sombre" aria-pressed="false"><svg class="ico"><use href="#i-moon"/></svg>Sombre</button>
+            </div>
+          </section>
+
           <section class="bloc" aria-labelledby="h-mdp">
             <div class="bloc-tete"><h2 id="h-mdp">Mot de passe</h2></div>
             <form id="form-mdp" class="form" novalidate>
               <label for="set-mdp">Nouveau mot de passe <span class="aide">(6 caractères minimum)</span></label>
-              <div class="champ-mdp">
+              <div class="champ champ-mdp">
                 <input id="set-mdp" type="password" autocomplete="new-password" minlength="6" required>
                 <button type="button" class="oeil" data-oeil="set-mdp" aria-label="Afficher le mot de passe" aria-pressed="false"><svg class="ico"><use href="#i-eye"/></svg></button>
               </div>
@@ -374,46 +473,81 @@
   <div id="view-admin" class="admin" hidden>
     <header class="admin-barre">
       <div class="admin-marque">
-        <img src="logo-js-labo.png" alt="JS Labo" width="72" height="49">
-        <span class="badge badge-violet">Administrateur</span>
+        <span class="logo logo-admin" role="img" aria-label="JS Labo"></span>
+        <span class="badge badge-ok">Administrateur</span>
       </div>
-      <button type="button" class="btn btn-ghost btn-small" id="btn-logout-admin"><svg class="ico"><use href="#i-logout"/></svg><span>Déconnexion</span></button>
+      <div class="admin-actions">
+        <button type="button" class="icone-btn btn-theme" data-theme-toggle aria-label="Changer d'apparence"><svg class="ico ico-lune"><use href="#i-moon"/></svg><svg class="ico ico-soleil"><use href="#i-sun"/></svg></button>
+        <button type="button" class="btn btn-ghost btn-small" id="btn-logout-admin"><svg class="ico"><use href="#i-logout"/></svg><span>Déconnexion</span></button>
+      </div>
     </header>
 
     <main class="admin-main">
       <header class="page-tete">
-        <h1 id="h-admin" tabindex="-1">Pharmacies inscrites</h1>
-        <p class="sous" id="adm-count"></p>
+        <h1 id="h-admin" tabindex="-1">Espace administrateur</h1>
       </header>
 
-      <div class="barre-outils">
-        <div class="recherche">
-          <svg class="ico"><use href="#i-search"/></svg>
-          <input id="adm-search" type="search" placeholder="Rechercher par nom, ville ou e-mail" aria-label="Rechercher une pharmacie" autocomplete="off">
+      <div class="tabs tabs-pages" role="tablist" aria-label="Administration">
+        <button type="button" class="tab is-active" id="atab-stats" role="tab" aria-selected="true" aria-controls="apanel-stats" data-atab="stats">Statistiques</button>
+        <button type="button" class="tab" id="atab-liste" role="tab" aria-selected="false" aria-controls="apanel-liste" data-atab="liste" tabindex="-1">Liste</button>
+      </div>
+
+      <!-- Statistiques -->
+      <div id="apanel-stats" role="tabpanel" aria-labelledby="atab-stats">
+        <div class="cartes cartes-4">
+          <div class="carte carte-ventes"><span class="carte-label">Pharmacies inscrites</span><span class="carte-num" id="as-total">0</span></div>
+          <div class="carte"><span class="carte-label">Produits enregistrés</span><span class="carte-num" id="as-produits">0</span></div>
+          <div class="carte carte-ok"><span class="carte-label">Nouvelles cette semaine</span><span class="carte-num" id="as-semaine">0</span></div>
+          <div class="carte carte-ok"><span class="carte-label">Nouvelles ce mois</span><span class="carte-num" id="as-mois">0</span></div>
         </div>
+        <section class="bloc" aria-labelledby="h-villes">
+          <div class="bloc-tete"><h2 id="h-villes">Villes représentées</h2><span class="sous" id="as-nbvilles"></span></div>
+          <ul class="liste liste-villes" id="as-villes"></ul>
+        </section>
+        <p class="msg" id="as-msg" role="status" aria-live="polite"></p>
       </div>
 
-      <p class="msg" id="adm-msg" role="status" aria-live="polite"></p>
+      <!-- Liste -->
+      <div id="apanel-liste" role="tabpanel" aria-labelledby="atab-liste" hidden>
+        <p class="sous" id="adm-count"></p>
+        <div class="barre-outils">
+          <div class="recherche">
+            <svg class="ico"><use href="#i-search"/></svg>
+            <input id="adm-search" type="search" placeholder="Rechercher par nom, ville ou e-mail" aria-label="Rechercher une pharmacie" autocomplete="off">
+          </div>
+          <label class="tri" for="adm-tri">
+            <span class="sr-only">Trier par</span>
+            <select id="adm-tri">
+              <option value="recent">Plus récentes</option>
+              <option value="nom">Nom</option>
+              <option value="ville">Ville</option>
+              <option value="produits">Plus de produits</option>
+            </select>
+          </label>
+        </div>
 
-      <div class="table-wrap">
-        <table class="table">
-          <thead>
-            <tr>
-              <th scope="col">Pharmacie</th>
-              <th scope="col">Ville</th>
-              <th scope="col">E-mail</th>
-              <th scope="col">Inscrite le</th>
-              <th scope="col">Dernière connexion</th>
-              <th scope="col" class="num">Produits</th>
-              <th scope="col"><span class="sr-only">Actions</span></th>
-            </tr>
-          </thead>
-          <tbody id="tb-admin"></tbody>
-        </table>
+        <p class="msg" id="adm-msg" role="status" aria-live="polite"></p>
+
+        <div class="table-wrap">
+          <table class="table">
+            <thead>
+              <tr>
+                <th scope="col">Pharmacie</th>
+                <th scope="col">Ville</th>
+                <th scope="col">E-mail</th>
+                <th scope="col">Inscrite le</th>
+                <th scope="col">Dernière connexion</th>
+                <th scope="col" class="num">Produits</th>
+                <th scope="col"><span class="sr-only">Actions</span></th>
+              </tr>
+            </thead>
+            <tbody id="tb-admin"></tbody>
+          </table>
+        </div>
+
+        <ul class="liste liste-cartes" id="cards-admin"></ul>
+        <p class="vide" id="adm-empty" hidden></p>
       </div>
-
-      <ul class="liste liste-cartes" id="cards-admin"></ul>
-      <p class="vide" id="adm-empty" hidden></p>
     </main>
   </div>
 
@@ -473,6 +607,32 @@
     </div>
   </dialog>
 
+  <!-- Détail d'une dette et paiement -->
+  <dialog id="dlg-dette" class="dlg" aria-labelledby="dd-titre">
+    <div class="dlg-in">
+      <div class="dlg-tete">
+        <h2 id="dd-titre">Dette</h2>
+        <button type="button" class="icone-btn" id="dd-fermer" aria-label="Fermer"><svg class="ico"><use href="#i-close"/></svg></button>
+      </div>
+      <p class="sous" id="dd-date"></p>
+      <ul class="dd-lignes" id="dd-lignes"></ul>
+      <div class="dd-resume">
+        <div><span>Total</span><strong id="dd-total">0 FCFA</strong></div>
+        <div><span>Déjà payé</span><strong id="dd-paye">0 FCFA</strong></div>
+        <div class="dd-reste"><span>Reste à payer</span><strong id="dd-reste">0 FCFA</strong></div>
+      </div>
+      <form id="form-paiement" class="form" novalidate>
+        <label for="dd-montant">Montant reçu (FCFA)</label>
+        <input id="dd-montant" type="number" min="1" step="1" inputmode="numeric" required>
+        <div class="actions">
+          <button type="submit" class="btn btn-primary" id="dd-submit">Enregistrer le paiement</button>
+          <button type="button" class="btn btn-ghost" id="dd-solder">Tout payer</button>
+        </div>
+        <p class="msg" id="dd-msg" role="status" aria-live="polite"></p>
+      </form>
+    </div>
+  </dialog>
+
   <!-- Confirmation -->
   <dialog id="dlg-confirm" class="dlg dlg-petit" aria-labelledby="dc-titre" aria-describedby="dc-texte">
     <form method="dialog" class="dlg-in">
@@ -500,6 +660,6 @@
   <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
 
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.79.0/dist/umd/supabase.js"></script>
-  <script src="app.js?v=1"></script>
+  <script src="app.js?v=2"></script>
 </body>
 </html>
