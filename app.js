@@ -1,21 +1,27 @@
 // ============================================================
-//  JS Labo · Pharmacie V2
+//  JS Labo · Pharmacie V3
 //  Connexion Supabase : l'URL et la clé PUBLIQUE (publishable).
 //  Ne mettez jamais ici la clé "secret" ni "service_role".
+//
+//  Plan du fichier
+//   1 Réglages et outils        6 Ouverture de l'espace, données
+//   2 Thème                     7 Hors connexion (file d'attente)
+//   3 Vues, gélules (portail)   8 Pages : tableau, produits, ventes,
+//   4 Connexion / inscription       dettes, paramètres
+//   5 Fenêtres                  9 Administrateur · 10 Démarrage
 // ============================================================
 const SUPABASE_URL = "https://slrvrpeitoumqmhisptc.supabase.co";
 const SUPABASE_KEY = "sb_publishable_EtkjQKNVRESyxeBncST0_g_q9tELCb9";
 
-// Nombre de jours avant la péremption pour afficher une alerte
-const JOURS_ALERTE = 30;
-// Nombre de ventes affichées à la fois dans l'historique
-const PAGE_VENTES = 30;
+const JOURS_ALERTE = 30;          // jours avant péremption pour l'alerte
+const PAGE_PRODUITS = 30;         // produits affichés à la fois
+const PAGE_VENTES = 30;           // ventes affichées à la fois
 const NOM_PAR_DEFAUT = "Ma pharmacie";
 
 const sb = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
 
 // ============================================================
-//  Outils
+//  1. RÉGLAGES ET OUTILS
 // ============================================================
 const $ = (id) => document.getElementById(id);
 
@@ -37,15 +43,14 @@ function icone(nom) {
   return svg;
 }
 
-function vider(noeud) {
-  noeud.replaceChildren();
-}
+function vider(noeud) { noeud.replaceChildren(); }
+const pause = (ms) => new Promise((r) => setTimeout(r, ms));
 
 function message(id, texte, type) {
   const zone = $(id);
   if (!zone) return;
   zone.textContent = texte || "";
-  zone.className = "msg" + (type ? " is-" + type : "");
+  zone.className = (zone.classList.contains("aide-bloc") ? "aide-bloc" : "msg") + (type ? " is-" + type : "");
 }
 
 let minuteurToast = null;
@@ -55,18 +60,42 @@ function toast(texte, type) {
   t.className = "toast" + (type ? " is-" + type : "");
   t.hidden = false;
   clearTimeout(minuteurToast);
-  minuteurToast = setTimeout(() => { t.hidden = true; }, 3200);
+  minuteurToast = setTimeout(() => { t.hidden = true; }, 3400);
 }
 
-function occupe(bouton, etat, texteOccupe) {
-  if (etat) {
+function occupe(bouton, etatOccupe, texteOccupe) {
+  if (etatOccupe) {
     bouton.dataset.texte = bouton.textContent;
     bouton.textContent = texteOccupe;
     bouton.disabled = true;
+    bouton.classList.add("is-busy");
   } else {
     bouton.textContent = bouton.dataset.texte || bouton.textContent;
     bouton.disabled = false;
+    bouton.classList.remove("is-busy", "is-succes");
   }
+}
+
+// Petite coche verte sur le bouton quand la connexion réussit
+async function succes(bouton) {
+  bouton.classList.remove("is-busy");
+  bouton.classList.add("is-succes");
+  bouton.textContent = "Connecté";
+  await pause(700);
+}
+
+// La carte tremble quand le mot de passe est faux
+function secouer() {
+  const carte = $("panel-auth");
+  carte.classList.remove("secoue");
+  void carte.offsetWidth;
+  carte.classList.add("secoue");
+  carte.addEventListener("animationend", () => carte.classList.remove("secoue"), { once: true });
+}
+
+function estReseau(err) {
+  const m = ((err && err.message) || "").toLowerCase();
+  return /failed to fetch|networkerror|network request|load failed|fetch failed|timeout|offline|err_internet/.test(m);
 }
 
 function traduireErreur(err) {
@@ -79,9 +108,9 @@ function traduireErreur(err) {
   if (m.includes("different from the old")) return "Le nouveau mot de passe doit être différent de l'ancien.";
   if (m.includes("valid email") || m.includes("invalid email")) return "Adresse e-mail invalide.";
   if (m.includes("rate limit") || m.includes("too many")) return "Trop de tentatives. Réessayez dans quelques minutes.";
-  if (m.includes("failed to fetch") || m.includes("network") || m.includes("load failed")) return "Problème de connexion internet. Réessayez.";
+  if (estReseau(err)) return "Problème de connexion internet. Réessayez.";
   if (m.includes("accès refusé")) return "Accès refusé.";
-  if (m.includes("stock insuffisant") || m.includes("panier est vide") || m.includes("produit introuvable") || m.includes("quantité invalide")) return brut;
+  if (/stock insuffisant|panier est vide|produit introuvable|quantité invalide|montant invalide|montant versé|nom du client|dette introuvable|total invalide/.test(m)) return brut;
   if (m.includes("non connecté") || m.includes("jwt")) return "Votre session a expiré. Reconnectez-vous.";
   return "Une erreur est survenue. Réessayez.";
 }
@@ -89,10 +118,13 @@ function traduireErreur(err) {
 // Montants en FCFA : 12 500 FCFA
 const formatNombre = new Intl.NumberFormat("fr-FR");
 function fcfa(n) {
-  return formatNombre.format(Number(n) || 0).replace(/[  ]/g, " ") + " FCFA";
+  return formatNombre.format(Number(n) || 0).replace(/[\u202f\u00a0]/g, " ") + " FCFA";
 }
 
 // ---------- Dates ----------
+function dateISO(d) {
+  return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
+}
 function joursRestants(dateStr) {
   if (!dateStr) return null;
   const [y, m, d] = dateStr.split("-").map(Number);
@@ -101,25 +133,20 @@ function joursRestants(dateStr) {
   const debutAuj = new Date(auj.getFullYear(), auj.getMonth(), auj.getDate());
   return Math.round((cible - debutAuj) / 86400000);
 }
-
 function formaterDate(dateStr) {
   if (!dateStr) return "—";
   const [y, m, d] = dateStr.split("-");
   return d + "/" + m + "/" + y;
 }
-
 function dateCourte(iso) {
   return new Date(iso).toLocaleDateString("fr-FR", { day: "2-digit", month: "2-digit", year: "numeric" });
 }
-
 function dateHeure(iso) {
   const d = new Date(iso);
   return d.toLocaleDateString("fr-FR", { day: "2-digit", month: "2-digit", year: "numeric" }) +
     " à " + d.toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" });
 }
-
 function dateRelative(iso) {
-  // Aujourd'hui 14:05 / Hier 09:30 / 12/11/2026
   const d = new Date(iso);
   const auj = new Date();
   const debut = (x) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
@@ -129,23 +156,34 @@ function dateRelative(iso) {
   if (ecart === 1) return "Hier " + heure;
   return dateCourte(iso) + " " + heure;
 }
+function debutJour() { const a = new Date(); return new Date(a.getFullYear(), a.getMonth(), a.getDate()); }
+function debutSemaine() { const j = debutJour(); j.setDate(j.getDate() - ((j.getDay() + 6) % 7)); return j; }
+function debutMois() { const a = new Date(); return new Date(a.getFullYear(), a.getMonth(), 1); }
 
-function debutJour() {
-  const a = new Date();
-  return new Date(a.getFullYear(), a.getMonth(), a.getDate());
+function normaliser(s) {
+  return (s || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
 }
-function debutSemaine() {
-  const j = debutJour();
-  const decalage = (j.getDay() + 6) % 7; // lundi = 0
-  j.setDate(j.getDate() - decalage);
-  return j;
-}
-function debutMois() {
-  const a = new Date();
-  return new Date(a.getFullYear(), a.getMonth(), 1);
+function uuid() {
+  if (window.crypto && crypto.randomUUID) return crypto.randomUUID();
+  return "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, (c) => {
+    const r = (Math.random() * 16) | 0;
+    return (c === "x" ? r : (r & 3) | 8).toString(16);
+  });
 }
 
-// Alertes d'un produit
+// ---------- Stockage local (jamais bloquant) ----------
+function lire(cle, defaut) {
+  try { const v = localStorage.getItem(cle); return v ? JSON.parse(v) : defaut; } catch (e) { return defaut; }
+}
+function ecrire(cle, valeur) {
+  try { localStorage.setItem(cle, JSON.stringify(valeur)); } catch (e) { /* plein ou interdit : on continue */ }
+}
+function effacer(cle) {
+  try { localStorage.removeItem(cle); } catch (e) { /* rien */ }
+}
+const cle = (nom) => "jsl-" + nom + "-" + etat.uid;
+
+// ---------- Produits : alertes ----------
 function alertes(p) {
   const liste = [];
   const j = joursRestants(p.date_peremption);
@@ -154,7 +192,6 @@ function alertes(p) {
   if (p.quantite <= p.seuil_alerte) liste.push({ cle: "bas", texte: "Stock bas", classe: "badge-low", rang: 2 });
   return liste;
 }
-
 function creerBadges(p) {
   const al = alertes(p);
   const frag = document.createDocumentFragment();
@@ -162,7 +199,6 @@ function creerBadges(p) {
   al.forEach((a) => frag.appendChild(creer("span", "badge " + a.classe, a.texte)));
   return frag;
 }
-
 function detailPeremption(p) {
   const j = joursRestants(p.date_peremption);
   if (j === null) return "Pas de date de péremption";
@@ -171,7 +207,6 @@ function detailPeremption(p) {
   if (j === 0) return "Expire aujourd'hui (" + d + ")";
   return "Expire le " + d + " (dans " + j + " j)";
 }
-
 function nomClient(v) {
   const n = [v.client_prenom, v.client_nom].filter(Boolean).join(" ");
   return n || "Client non renseigné";
@@ -184,40 +219,65 @@ const MQ_BUREAU = window.matchMedia("(min-width: 1000px)");
 
 function etatInitial() {
   return {
-    uid: null,
-    email: "",
-    admin: false,
-    pret: false,
-    ouvrant: false,
+    uid: null, email: "", admin: false, pret: false, ouvrant: false, bienvenue: false,
+    hors: false, premiere: false,
     pharmacie: { nom: NOM_PAR_DEFAUT, ville: "" },
-    produits: [],
-    ventes: [],
-    ventesPlus: false,
-    limiteVentes: PAGE_VENTES,
+    catalogue: [],                // tous les produits (nom, stock, prix…)
+    filtre: "tous", nbAffiches: PAGE_PRODUITS,
+    ventes: [], ventesPlus: false, limiteVentes: PAGE_VENTES,
     totaux: { jour: [0, 0], semaine: [0, 0], mois: [0, 0] },
-    panier: [],
-    enEdition: null,
-    produitMenu: null,
-    pharmacies: [],
+    dettes: [],
+    file: [], rejets: [],         // opérations faites hors connexion
+    panier: [], enEdition: null, produitMenu: null, detteOuverte: null,
+    pharmacies: [], statsAdmin: null,
   };
 }
 let etat = etatInitial();
 let modeRecuperation = /type=recovery/.test(window.location.hash);
+let flux = false; // une connexion / inscription est en cours (on évite les doublons)
 
 // ============================================================
-//  Vues
+//  2. THÈME (clair / sombre)
+// ============================================================
+function themeActuel() {
+  return document.documentElement.getAttribute("data-theme") === "sombre" ? "sombre" : "clair";
+}
+function majCouleurBarre() {
+  const meta = document.querySelector('meta[name="theme-color"]');
+  if (!meta) return;
+  const dedans = vueActive === "app" || vueActive === "admin";
+  meta.setAttribute("content", dedans && themeActuel() === "sombre" ? "#06211A" : "#F4F8F2");
+}
+function appliquerTheme(t) {
+  document.documentElement.setAttribute("data-theme", t);
+  try { localStorage.setItem("jsl-theme", t); } catch (e) { /* rien */ }
+  document.querySelectorAll("[data-theme-choix]").forEach((b) => {
+    b.setAttribute("aria-pressed", String(b.dataset.themeChoix === t));
+  });
+  majCouleurBarre();
+}
+document.addEventListener("click", (e) => {
+  if (e.target.closest("[data-theme-toggle]")) appliquerTheme(themeActuel() === "sombre" ? "clair" : "sombre");
+  const c = e.target.closest("[data-theme-choix]");
+  if (c) appliquerTheme(c.dataset.themeChoix);
+});
+
+// ============================================================
+//  3. VUES ET GÉLULES DU PORTAIL
 // ============================================================
 let vueActive = "loading";
 function afficherVue(nom) {
   vueActive = nom;
+  const portail = nom === "auth" || nom === "recovery" || nom === "welcome";
   $("view-loading").hidden = nom !== "loading";
-  $("view-auth").hidden = nom !== "auth" && nom !== "recovery";
+  $("view-auth").hidden = !portail;
   $("view-app").hidden = nom !== "app";
   $("view-admin").hidden = nom !== "admin";
-  if (nom === "auth" || nom === "recovery") {
+  if (portail) {
     demarrerCapsules();
-    panneauAuth(nom === "recovery" ? "recovery" : "auth");
+    panneauAuth(nom === "recovery" ? "recovery" : nom === "welcome" ? "welcome" : "auth");
   }
+  majCouleurBarre();
   window.scrollTo(0, 0);
 }
 
@@ -225,18 +285,16 @@ function panneauAuth(nom) {
   $("panel-auth").hidden = nom !== "auth";
   $("panel-forgot").hidden = nom !== "forgot";
   $("panel-recovery").hidden = nom !== "recovery";
+  $("panel-welcome").hidden = nom !== "welcome";
 }
 
-// ============================================================
-//  Capsules animées (fond de la page de connexion)
-// ============================================================
+// Gélules 3D vert / blanc / menthe, qui fuient le doigt ou la souris
 let capsulesCreees = false;
 function demarrerCapsules() {
   if (capsulesCreees) return;
   capsulesCreees = true;
   const zone = $("capsules");
-  // Générateur pseudo-aléatoire : le décor est toujours le même
-  let graine = 20261207;
+  let graine = 20261217;
   const alea = () => {
     graine |= 0; graine = (graine + 0x6d2b79f5) | 0;
     let t = Math.imul(graine ^ (graine >>> 15), 1 | graine);
@@ -244,39 +302,73 @@ function demarrerCapsules() {
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
   };
   const entre = (a, b) => a + alea() * (b - a);
-  const couleurs = ["#7c5cff", "#9b7bff", "#6a45f5", "#b9a4ff", "#5b3df0"];
+  const paires = [["#17935A", "#FFFFFF"], ["#FFFFFF", "#CDEBD8"], ["#0B6B43", "#FFFFFF"], ["#CDEBD8", "#17935A"], ["#2FB879", "#F4F8F2"]];
   const total = window.innerWidth < 600 ? 12 : 18;
-
   for (let i = 0; i < total; i++) {
     const c = creer("span", "capsule");
     const gros = i % 4 === 0;
-    const largeur = gros ? entre(90, 130) : entre(44, 84);
+    const [c1, c2] = paires[i % paires.length];
     const s = c.style;
-    s.setProperty("--x", entre(-4, 94).toFixed(1) + "%");
-    s.setProperty("--y", entre(-4, 94).toFixed(1) + "%");
-    s.setProperty("--w", largeur.toFixed(0) + "px");
+    s.setProperty("--x", entre(-4, 92).toFixed(1) + "%");
+    s.setProperty("--y", entre(-4, 92).toFixed(1) + "%");
+    s.setProperty("--w", (gros ? entre(96, 140) : entre(48, 90)).toFixed(0) + "px");
     s.setProperty("--r", entre(-80, 80).toFixed(0) + "deg");
-    s.setProperty("--dr", entre(-35, 35).toFixed(0) + "deg");
-    s.setProperty("--dx", entre(-50, 50).toFixed(0) + "px");
-    s.setProperty("--dy", entre(-60, 60).toFixed(0) + "px");
-    s.setProperty("--d", entre(9, 18).toFixed(1) + "s");
-    s.setProperty("--dl", "-" + entre(0, 12).toFixed(1) + "s");
-    s.setProperty("--o", (gros ? entre(0.7, 0.9) : entre(0.4, 0.8)).toFixed(2));
-    s.setProperty("--c", couleurs[i % couleurs.length]);
+    s.setProperty("--dr", entre(-40, 40).toFixed(0) + "deg");
+    s.setProperty("--dx", entre(-60, 60).toFixed(0) + "px");
+    s.setProperty("--dy", entre(-70, 70).toFixed(0) + "px");
+    s.setProperty("--d", entre(5, 9.5).toFixed(1) + "s");       // plus rapide
+    s.setProperty("--dl", "-" + entre(0, 9).toFixed(1) + "s");
+    s.setProperty("--o", (gros ? entre(0.8, 0.95) : entre(0.55, 0.9)).toFixed(2));
+    s.setProperty("--c", c1);
+    s.setProperty("--c2", c2);
     zone.appendChild(c);
   }
+
+  // Réaction au toucher / à la souris : les gélules s'écartent
+  let point = null, image = 0, relache = 0;
+  const RAYON = 230;
+  const appliquer = () => {
+    image = 0;
+    if (!point) return;
+    for (const c of zone.children) {
+      const r = c.getBoundingClientRect();
+      const px = parseFloat(c.dataset.px) || 0;
+      const py = parseFloat(c.dataset.py) || 0;
+      const dx = r.left + r.width / 2 - px - point.x;
+      const dy = r.top + r.height / 2 - py - point.y;
+      const d = Math.hypot(dx, dy) || 1;
+      const f = d < RAYON ? ((RAYON - d) / RAYON) * 90 : 0;
+      c.dataset.px = (dx / d * f).toFixed(0);
+      c.dataset.py = (dy / d * f).toFixed(0);
+      c.style.setProperty("--px", c.dataset.px + "px");
+      c.style.setProperty("--py", c.dataset.py + "px");
+    }
+  };
+  const pousser = (e) => {
+    if (vueActive !== "auth" && vueActive !== "recovery" && vueActive !== "welcome") return;
+    clearTimeout(relache);
+    point = { x: e.clientX, y: e.clientY };
+    if (!image) image = requestAnimationFrame(appliquer);
+  };
+  const lacher = () => {
+    clearTimeout(relache);
+    relache = setTimeout(() => {
+      point = null;
+      for (const c of zone.children) { c.dataset.px = 0; c.dataset.py = 0; c.style.setProperty("--px", "0px"); c.style.setProperty("--py", "0px"); }
+    }, 350);
+  };
+  window.addEventListener("pointermove", pousser, { passive: true });
+  window.addEventListener("pointerdown", pousser, { passive: true });
+  window.addEventListener("pointerup", lacher);
+  window.addEventListener("pointercancel", lacher);
+  document.addEventListener("pointerleave", lacher);
 }
 
 // ============================================================
-//  Fenêtres (dialog)
+//  5. FENÊTRES (dialog)
 // ============================================================
-function ouvrirDlg(dlg) {
-  if (!dlg.open) dlg.showModal();
-}
-function fermerDlg(dlg) {
-  if (dlg.open) dlg.close();
-}
-// Un clic sur le fond sombre ferme la fenêtre
+function ouvrirDlg(dlg) { if (!dlg.open) dlg.showModal(); }
+function fermerDlg(dlg) { if (dlg.open) dlg.close(); }
 document.querySelectorAll("dialog").forEach((dlg) => {
   dlg.addEventListener("click", (e) => { if (e.target === dlg) dlg.close(); });
 });
@@ -294,7 +386,7 @@ function confirmer(titre, texte, libelle) {
 }
 
 // ============================================================
-//  Connexion, inscription, Google, mot de passe
+//  4. CONNEXION, INSCRIPTION, GOOGLE, MOT DE PASSE
 // ============================================================
 function choisirOnglet(nom) {
   const connexion = nom === "login";
@@ -306,6 +398,10 @@ function choisirOnglet(nom) {
   $("tab-signup").setAttribute("aria-selected", String(!connexion));
   $("tab-login").tabIndex = connexion ? 0 : -1;
   $("tab-signup").tabIndex = connexion ? -1 : 0;
+  $("auth-titre").textContent = connexion ? "Bon retour parmi nous." : "Créez votre espace.";
+  $("auth-lead").textContent = connexion
+    ? "Connectez-vous pour retrouver votre pharmacie."
+    : "Quelques informations et votre pharmacie est prête.";
   message("login-msg", ""); message("signup-msg", ""); message("google-msg", "");
 }
 $("tab-login").addEventListener("click", () => choisirOnglet("login"));
@@ -332,23 +428,54 @@ document.addEventListener("click", (e) => {
   b.querySelector("use").setAttribute("href", visible ? "#i-eye" : "#i-eye-off");
 });
 
+// ---------- Vérification de l'e-mail à l'inscription ----------
+const DOMAINES_FAUX = new Set([
+  "exemple.com", "exemple.fr", "exemple.net", "example.com", "example.org", "example.net",
+  "test.com", "test.fr", "test.test", "domain.com", "email.com", "abc.com", "xyz.com", "aaa.com",
+  "mailinator.com", "yopmail.com", "tempmail.com", "10minutemail.com", "guerrillamail.com",
+]);
+function verifierEmail(valeur) {
+  const v = valeur.trim().toLowerCase();
+  if (!v) return { etat: "vide" };
+  const m = /^[^\s@]+@([^\s@]+\.[^\s@]{2,})$/.exec(v);
+  if (!m) return { etat: "format" };
+  if (DOMAINES_FAUX.has(m[1])) return { etat: "faux", domaine: m[1] };
+  return { etat: "ok" };
+}
+function majEmailInscription(apresSaisie) {
+  const champ = $("signup-email").parentElement;
+  const r = verifierEmail($("signup-email").value);
+  champ.classList.toggle("is-valide", r.etat === "ok");
+  champ.classList.toggle("is-invalide", r.etat === "faux" || (r.etat === "format" && apresSaisie));
+  if (r.etat === "faux") message("signup-email-aide", "« " + r.domaine + " » n'est pas une vraie adresse. Utilisez la vôtre.", "error");
+  else if (r.etat === "format" && apresSaisie) message("signup-email-aide", "Cette adresse e-mail ne semble pas valide.", "error");
+  else message("signup-email-aide", "");
+  return r.etat === "ok";
+}
+$("signup-email").addEventListener("input", () => majEmailInscription(false));
+$("signup-email").addEventListener("blur", () => majEmailInscription(true));
+
 $("form-login").addEventListener("submit", async (e) => {
   e.preventDefault();
   const email = $("login-email").value.trim();
   const password = $("login-password").value;
-  if (!email || !password) return message("login-msg", "Remplissez l'adresse e-mail et le mot de passe.", "error");
+  if (!email || !password) { message("login-msg", "Remplissez l'adresse e-mail et le mot de passe.", "error"); secouer(); return; }
 
   const btn = $("login-submit");
   occupe(btn, true, "Connexion…");
   message("login-msg", "");
+  flux = true;
   try {
     const { data, error } = await sb.auth.signInWithPassword({ email, password });
     if (error) throw error;
     $("login-password").value = "";
+    await succes(btn);
     await ouvrirSession(data.session);
   } catch (err) {
     message("login-msg", traduireErreur(err), "error");
+    secouer();
   } finally {
+    flux = false;
     occupe(btn, false);
   }
 });
@@ -360,30 +487,32 @@ $("form-signup").addEventListener("submit", async (e) => {
   const email = $("signup-email").value.trim();
   const password = $("signup-password").value;
 
-  if (!nom || !ville || !email || !password) return message("signup-msg", "Remplissez tous les champs.", "error");
-  if (password.length < 6) return message("signup-msg", "Le mot de passe doit contenir au moins 6 caractères.", "error");
-  if (!$("signup-cgu").checked) return message("signup-msg", "Cochez la case pour accepter les conditions d'utilisation.", "error");
+  if (!nom || !ville || !email || !password) { message("signup-msg", "Remplissez tous les champs.", "error"); secouer(); return; }
+  if (!majEmailInscription(true)) { message("signup-msg", "Saisissez une vraie adresse e-mail.", "error"); secouer(); return; }
+  if (password.length < 6) { message("signup-msg", "Le mot de passe doit contenir au moins 6 caractères.", "error"); secouer(); return; }
+  if (!$("signup-cgu").checked) { message("signup-msg", "Cochez la case pour accepter les conditions d'utilisation.", "error"); return; }
 
   const btn = $("signup-submit");
   occupe(btn, true, "Inscription…");
   message("signup-msg", "");
+  flux = true;
   try {
     // Le nom et la ville partent avec l'inscription : la base crée la pharmacie toute seule.
-    const { data, error } = await sb.auth.signUp({
-      email,
-      password,
-      options: { data: { nom, ville } },
-    });
+    const { data, error } = await sb.auth.signUp({ email, password, options: { data: { nom, ville } } });
     if (error) throw error;
     $("signup-password").value = "";
     if (data.session) {
+      await succes(btn);
+      etat.premiere = true;               // première connexion : on va droit aux produits
       await ouvrirSession(data.session);
     } else {
       message("signup-msg", "Compte créé. Vérifiez votre e-mail pour confirmer, puis connectez-vous.", "ok");
     }
   } catch (err) {
     message("signup-msg", traduireErreur(err), "error");
+    secouer();
   } finally {
+    flux = false;
     occupe(btn, false);
   }
 });
@@ -398,7 +527,6 @@ $("btn-google").addEventListener("click", async () => {
       options: { redirectTo: window.location.origin + window.location.pathname },
     });
     if (error) throw error;
-    // Le navigateur part vers Google ; on ne réactive pas le bouton tout de suite.
     setTimeout(() => { btn.disabled = false; }, 4000);
   } catch (err) {
     btn.disabled = false;
@@ -421,9 +549,7 @@ $("form-forgot").addEventListener("submit", async (e) => {
   const btn = $("forgot-submit");
   occupe(btn, true, "Envoi…");
   try {
-    const { error } = await sb.auth.resetPasswordForEmail(email, {
-      redirectTo: window.location.origin + window.location.pathname,
-    });
+    const { error } = await sb.auth.resetPasswordForEmail(email, { redirectTo: window.location.origin + window.location.pathname });
     if (error) throw error;
     message("forgot-msg", "Si un compte existe avec cette adresse, un lien vient d'être envoyé. Vérifiez aussi vos courriers indésirables.", "ok");
   } catch (err) {
@@ -457,29 +583,63 @@ $("form-recovery").addEventListener("submit", async (e) => {
   }
 });
 
+// Première connexion avec Google : nom et ville de la pharmacie
+$("form-welcome").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const nom = $("welcome-nom").value.trim();
+  const ville = $("welcome-ville").value.trim();
+  if (!nom || !ville) { message("welcome-msg", "Renseignez le nom et la ville.", "error"); return; }
+  const btn = $("welcome-submit");
+  occupe(btn, true, "Enregistrement…");
+  try {
+    const { data, error } = await sb.from("pharmacies").update({ nom, ville }).eq("id", etat.uid).select("nom, ville");
+    if (error) throw error;
+    if (!data || data.length === 0) throw new Error("update refused");
+    etat.pharmacie = { nom: data[0].nom, ville: data[0].ville };
+    etat.bienvenue = false;
+    etat.premiere = true;
+    afficherVue("loading");
+    await ouvrirEspace();
+  } catch (err) {
+    afficherVue("welcome");
+    message("welcome-msg", traduireErreur(err), "error");
+  } finally {
+    occupe(btn, false);
+  }
+});
+
 // ============================================================
 //  Déconnexion (efface tout ce qui est affiché)
 // ============================================================
 function reinitialiser() {
   etat = etatInitial();
   document.querySelectorAll("dialog[open]").forEach((d) => d.close());
-  fermerMenu();
+  fermerMenu(); fermerPicker();
   [
-    "tb-produits", "cards-produits", "liste-surveiller", "liste-dernieres", "v-historique",
-    "v-cart", "v-results", "tb-admin", "cards-admin", "fa-contenu",
+    "tb-produits", "cards-produits", "liste-surveiller", "liste-dernieres", "v-historique", "dt-liste",
+    "v-cart", "pk-liste", "tb-admin", "cards-admin", "fa-contenu", "as-villes",
   ].forEach((id) => vider($(id)));
   document.querySelectorAll("#view-app form, #view-admin input, #view-app input[type=search]").forEach((f) => {
     if (f.reset) f.reset(); else f.value = "";
   });
-  ["st-produits", "st-perimes", "st-bientot", "st-bas"].forEach((id) => { $(id).textContent = "0"; });
-  ["st-ventes", "tot-jour", "tot-semaine", "tot-mois"].forEach((id) => { $(id).textContent = fcfa(0); });
+  ["st-produits", "st-perimes", "st-bientot", "st-bas", "dt-nb", "as-total", "as-produits", "as-semaine", "as-mois"].forEach((id) => { $(id).textContent = "0"; });
+  ["st-ventes", "tot-jour", "tot-semaine", "tot-mois", "dt-total"].forEach((id) => { $(id).textContent = fcfa(0); });
   $("v-total").textContent = fcfa(0);
   $("sb-nom").textContent = NOM_PAR_DEFAUT;
   $("sb-ville").textContent = "";
-  $("tb-pharmacie").textContent = "";
+  $("h-tableau").textContent = "Bonjour";
+  $("tb-date").textContent = "";
   $("adm-count").textContent = "";
-  ["p-list-msg", "v-msg", "v-histo-msg", "set-msg", "mdp-msg", "adm-msg", "dp-msg"].forEach((id) => message(id, ""));
+  $("bandeau-reseau").hidden = true;
+  $("v-credit-zone").hidden = true;
+  ["p-list-msg", "v-msg", "v-histo-msg", "set-msg", "mdp-msg", "adm-msg", "dp-msg", "dt-msg", "as-msg"].forEach((id) => message(id, ""));
   $("login-password").value = "";
+  document.querySelectorAll("#p-filtres .chip").forEach((c) => {
+    c.classList.toggle("is-active", c.dataset.filtre === "tous");
+    c.setAttribute("aria-pressed", String(c.dataset.filtre === "tous"));
+  });
+  choisirOngletVentes("nouvelle");
+  choisirOngletAdmin("stats");
   document.querySelectorAll("#view-app .page").forEach((s) => { s.hidden = true; });
   if (window.location.hash && !/access_token|type=recovery/.test(window.location.hash)) {
     history.replaceState(null, "", window.location.pathname);
@@ -487,7 +647,19 @@ function reinitialiser() {
 }
 
 async function deconnecter() {
+  if (etat.hors || !navigator.onLine) {
+    const ok = await confirmer(
+      "Se déconnecter sans internet ?",
+      "Sans connexion, vous ne pourrez pas rouvrir votre espace avant le retour d'internet. Vos ventes en attente seront envoyées à votre prochaine connexion.",
+      "Se déconnecter");
+    if (!ok) return;
+  } else if (etat.file.length > 0) {
+    await synchroniser();
+  }
+  const uid = etat.uid;
   try { await sb.auth.signOut(); } catch (e) { /* on continue quand même */ }
+  if (uid) { effacer("jsl-cache-" + uid); effacer("jsl-cat-" + uid); }
+  effacer("jsl-dernier");
   reinitialiser();
   choisirOnglet("login");
   afficherVue("auth");
@@ -497,15 +669,13 @@ $("btn-logout-2").addEventListener("click", deconnecter);
 $("btn-logout-admin").addEventListener("click", deconnecter);
 
 // ============================================================
-//  Ouverture de l'espace
+//  6. OUVERTURE DE L'ESPACE ET CHARGEMENT DES DONNÉES
 // ============================================================
 async function ouvrirSession(session) {
-  if (!session) {
-    afficherVue("auth");
-    return;
-  }
+  if (!session) { afficherVue("auth"); return; }
   if (etat.pret && etat.uid === session.user.id) return;
   if (etat.ouvrant) return;
+  if (etat.bienvenue && etat.uid === session.user.id) return;
   etat.ouvrant = true;
   afficherVue("loading");
   try {
@@ -513,54 +683,98 @@ async function ouvrirSession(session) {
     etat.email = session.user.email || "";
 
     const { data: estAdmin, error: errAdmin } = await sb.rpc("est_admin");
+    if (errAdmin && estReseau(errAdmin)) throw errAdmin;
     etat.admin = !errAdmin && estAdmin === true;
+    ecrire("jsl-dernier", { uid: etat.uid, email: etat.email, admin: etat.admin });
 
     if (etat.admin) {
       await chargerAdmin();
       afficherVue("admin");
       $("h-admin").focus();
+      etat.pret = true;
     } else {
       await chargerPharmacie();
-      await Promise.all([chargerProduits(), chargerVentes()]);
-      rendreTout();
-      afficherVue("app");
-      afficherPage(routeActuelle(), false);
+      if (etat.pharmacie.nom === NOM_PAR_DEFAUT || !etat.pharmacie.ville) {
+        // Première connexion avec Google : on demande le nom et la ville
+        etat.bienvenue = true;
+        $("welcome-nom").value = etat.pharmacie.nom === NOM_PAR_DEFAUT ? "" : etat.pharmacie.nom;
+        $("welcome-ville").value = etat.pharmacie.ville;
+        message("welcome-msg", "");
+        afficherVue("welcome");
+      } else {
+        await ouvrirEspace();
+      }
     }
-    etat.pret = true;
   } catch (err) {
-    etat.uid = null;
-    afficherVue("auth");
-    message("login-msg", traduireErreur(err), "error");
+    if (estReseau(err) && ouvrirHorsLigne(etat.uid, etat.email)) {
+      /* ouvert avec les dernières données de cet appareil */
+    } else {
+      etat.uid = null;
+      afficherVue("auth");
+      message("login-msg", traduireErreur(err), "error");
+    }
   } finally {
     etat.ouvrant = false;
   }
 }
 
+async function ouvrirEspace() {
+  etat.file = lire(cle("file"), []);
+  etat.rejets = lire(cle("rejets"), []);
+  await chargerDonnees();
+  rendreTout();
+  afficherVue("app");
+  if (etat.premiere) history.replaceState(null, "", "#produits");
+  afficherPage(etat.premiere ? "produits" : routeActuelle(), false);
+  etat.premiere = false;
+  etat.pret = true;
+  synchroniser();
+}
+
+async function chargerDonnees() {
+  await Promise.all([chargerCatalogue(), chargerVentes(), chargerDettes()]);
+  sauverCache();
+}
+
 async function chargerPharmacie() {
   const { data, error } = await sb.from("pharmacies").select("nom, ville").maybeSingle();
   if (error) throw error;
-  etat.pharmacie = {
-    nom: (data && data.nom) || NOM_PAR_DEFAUT,
-    ville: (data && data.ville) || "",
-  };
+  etat.pharmacie = { nom: (data && data.nom) || NOM_PAR_DEFAUT, ville: (data && data.ville) || "" };
 }
 
-async function chargerProduits() {
-  const { data, error } = await sb
-    .from("produits")
-    .select("id, nom, quantite, prix, seuil_alerte, date_peremption")
-    .order("nom", { ascending: true })
-    .limit(5000);
-  if (error) throw error;
-  etat.produits = data || [];
+// Tous les produits sont gardés sur l'appareil : recherche instantanée et ventes sans internet.
+async function chargerCatalogue() {
+  const jour = dateISO(new Date());
+  const st = await sb.rpc("statistiques_pharmacie", { p_jour: jour });
+  if (st.error) throw st.error;
+  const total = (st.data && st.data.produits) || 0;
+  const pages = Math.ceil(total / 100);
+  const morceaux = new Array(pages);
+  let suivant = 0;
+  const ouvrier = async () => {
+    for (;;) {
+      const i = suivant++;
+      if (i >= pages) return;
+      const r = await sb.rpc("lister_produits", { p_terme: "", p_filtre: "tous", p_limite: 100, p_decalage: i * 100, p_jour: jour });
+      if (r.error) throw r.error;
+      morceaux[i] = r.data || [];
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(5, pages) }, ouvrier));
+  const vus = new Map();
+  morceaux.flat().forEach((p) => vus.set(p.id, {
+    id: p.id, nom: p.nom, quantite: p.quantite, prix: p.prix, seuil_alerte: p.seuil_alerte, date_peremption: p.date_peremption,
+  }));
+  etat.catalogue = Array.from(vus.values());
+  appliquerFileAuCatalogue();
+  ecrire(cle("cat"), etat.catalogue);
 }
 
 async function chargerVentes() {
-  // Historique (les plus récentes d'abord)
   const demande = etat.limiteVentes + 1;
   const hist = await sb
     .from("ventes")
-    .select("id, client_nom, client_prenom, total, created_at")
+    .select("id, client_nom, client_prenom, total, created_at, a_credit")
     .order("created_at", { ascending: false })
     .limit(demande);
   if (hist.error) throw hist.error;
@@ -568,40 +782,221 @@ async function chargerVentes() {
   etat.ventesPlus = lignes.length > etat.limiteVentes;
   etat.ventes = lignes.slice(0, etat.limiteVentes);
 
-  // Totaux jour / semaine / mois
-  const depuis = new Date(Math.min(debutSemaine().getTime(), debutMois().getTime())).toISOString();
-  let toutes = [];
-  for (let debut = 0; ; debut += 1000) {
-    const r = await sb
-      .from("ventes")
-      .select("total, created_at")
-      .gte("created_at", depuis)
-      .order("created_at", { ascending: false })
-      .range(debut, debut + 999);
-    if (r.error) throw r.error;
-    toutes = toutes.concat(r.data || []);
-    if (!r.data || r.data.length < 1000) break;
-  }
-  const t = { jour: [0, 0], semaine: [0, 0], mois: [0, 0] };
-  const bornes = { jour: debutJour().getTime(), semaine: debutSemaine().getTime(), mois: debutMois().getTime() };
-  toutes.forEach((v) => {
-    const quand = new Date(v.created_at).getTime();
-    Object.keys(bornes).forEach((k) => {
-      if (quand >= bornes[k]) { t[k][0] += v.total; t[k][1] += 1; }
-    });
+  // Recettes = ventes payées comptant + paiements de dettes reçus (calculés par la base)
+  const r = await sb.rpc("totaux_ventes", {
+    p_jour: debutJour().toISOString(),
+    p_semaine: debutSemaine().toISOString(),
+    p_mois: debutMois().toISOString(),
   });
-  etat.totaux = t;
+  if (r.error) throw r.error;
+  etat.totaux = r.data;
+}
+
+async function chargerDettes() {
+  const r = await sb
+    .from("dettes")
+    .select("id, client_nom, client_prenom, total, paye, created_at")
+    .order("created_at", { ascending: false })
+    .limit(500);
+  if (r.error) throw r.error;
+  etat.dettes = r.data || [];
+}
+
+function sauverCache() {
+  ecrire(cle("cache"), {
+    pharmacie: etat.pharmacie, ventes: etat.ventes, ventesPlus: etat.ventesPlus,
+    totaux: etat.totaux, dettes: etat.dettes, quand: Date.now(),
+  });
 }
 
 // ============================================================
-//  Navigation entre les pages
+//  7. HORS CONNEXION : file d'attente et synchronisation
 // ============================================================
-const ROUTES = {
-  tableau: "Tableau de bord",
-  produits: "Produits",
-  ventes: "Ventes",
-  parametres: "Paramètres",
-};
+function ouvrirHorsLigne(uid, email) {
+  if (!uid) return false;
+  etat.uid = uid; etat.email = email || "";
+  const c = lire(cle("cache"), null);
+  const cat = lire(cle("cat"), null);
+  if (!c || !cat) return false;
+  etat.hors = true;
+  etat.pharmacie = c.pharmacie; etat.ventes = c.ventes; etat.ventesPlus = false;
+  etat.totaux = c.totaux; etat.dettes = c.dettes; etat.catalogue = cat;
+  etat.file = lire(cle("file"), []);
+  etat.rejets = lire(cle("rejets"), []);
+  rendreTout();
+  afficherVue("app");
+  afficherPage(routeActuelle(), false);
+  etat.pret = true;
+  return true;
+}
+
+function appliquerFileAuCatalogue() {
+  // Après un rechargement depuis le serveur : on retire le stock des ventes pas encore envoyées
+  etat.file.forEach((it) => {
+    if (it.type === "paiement") return;
+    it.args.p_lignes.forEach((l) => {
+      const p = etat.catalogue.find((x) => x.id === l.produit_id);
+      if (p) p.quantite = Math.max(0, p.quantite - l.quantite);
+    });
+  });
+}
+
+function sauverFile() { ecrire(cle("file"), etat.file); }
+
+function enfiler(item) {
+  etat.file.push(item);
+  sauverFile();
+  rendreBandeau();
+}
+
+async function appeler(it) {
+  const base = { p_cle: it.cle, p_quand: it.quand };
+  try {
+    if (it.type === "vente") return await sb.rpc("enregistrer_vente", { ...it.args, ...base });
+    if (it.type === "credit") return await sb.rpc("enregistrer_vente_credit", { ...it.args, ...base });
+    return await sb.rpc("enregistrer_paiement_dette", { ...it.args, ...base });
+  } catch (e) {
+    return { error: e };
+  }
+}
+
+// Envoie tout de suite si possible, sinon garde l'opération pour plus tard.
+async function executer(item) {
+  if (navigator.onLine && !etat.hors && etat.file.length === 0) {
+    const r = await appeler(item);
+    if (!r.error) return { data: r.data };
+    if (!estReseau(r.error)) throw r.error;
+  }
+  enfiler(item);
+  if (navigator.onLine && !etat.hors) synchroniser();
+  return { enFile: true };
+}
+
+let synchroEnCours = false;
+async function synchroniser() {
+  if (synchroEnCours || !etat.uid || etat.hors || !navigator.onLine || etat.file.length === 0) return;
+  synchroEnCours = true;
+  let envoyees = 0, refusees = 0, session = true;
+  try {
+    const { data } = await sb.auth.getSession();
+    if (!data || !data.session) { session = false; return; }
+    while (etat.file.length > 0) {
+      const it = etat.file[0];
+      const r = await appeler(it);
+      if (!r.error) {
+        etat.file.shift(); envoyees++; sauverFile();
+        continue;
+      }
+      const m = (r.error.message || "").toLowerCase();
+      if (estReseau(r.error) || m.includes("jwt") || m.includes("non connecté")) break; // on réessaiera
+      etat.file.shift(); refusees++; sauverFile();
+      etat.rejets.push({ ...it, raison: traduireErreur(r.error) });
+      ecrire(cle("rejets"), etat.rejets);
+    }
+  } finally {
+    synchroEnCours = false;
+  }
+  if (!session) { toast("Reconnectez-vous pour envoyer vos ventes en attente.", "error"); rendreBandeau(); return; }
+  if (envoyees || refusees) {
+    try { await chargerDonnees(); } catch (e) { /* on garde l'affichage actuel */ }
+    rendreTout();
+    if (envoyees) toast(envoyees + (envoyees > 1 ? " opérations envoyées." : " opération envoyée."), "ok");
+    if (refusees) toast(refusees + " opération(s) refusée(s). Touchez « Voir » en haut.", "error");
+  } else {
+    rendreBandeau();
+  }
+}
+
+function rendreBandeau() {
+  const n = etat.file.length, r = etat.rejets.length;
+  const hors = !navigator.onLine || etat.hors;
+  let texte = "";
+  if (hors) texte = "Mode hors connexion" + (n ? " · " + n + " en attente d'envoi" : "") + ". Vos ventes seront envoyées au retour d'internet.";
+  else if (n) texte = n + (n > 1 ? " opérations en attente d'envoi…" : " opération en attente d'envoi…");
+  else if (r) texte = r + (r > 1 ? " opérations refusées lors de l'envoi." : " opération refusée lors de l'envoi.");
+  $("bandeau-reseau").hidden = !texte;
+  $("bandeau-reseau").classList.toggle("is-hors", hors);
+  $("bandeau-texte").textContent = texte;
+  $("bandeau-voir").hidden = r === 0;
+}
+
+$("bandeau-voir").addEventListener("click", () => {
+  const liste = $("rj-liste");
+  vider(liste);
+  etat.rejets.forEach((it) => {
+    const quoi = it.type === "paiement" ? "Paiement de " + fcfa(it.resume.montant) + " (" + it.resume.client + ")"
+      : (it.type === "credit" ? "Vente à crédit" : "Vente") + " de " + fcfa(it.resume.total) + " (" + it.resume.client + ")";
+    const li = creer("li");
+    const g = creer("span");
+    g.appendChild(document.createTextNode(quoi + " du " + dateHeure(it.quand)));
+    g.appendChild(creer("small", "", it.raison));
+    li.appendChild(g);
+    liste.appendChild(li);
+  });
+  ouvrirDlg($("dlg-rejets"));
+});
+$("rj-ok").addEventListener("click", () => {
+  etat.rejets = [];
+  effacer(cle("rejets"));
+  fermerDlg($("dlg-rejets"));
+  rendreBandeau();
+});
+
+async function reprendreEnLigne() {
+  rendreBandeau();
+  if (!etat.uid) return;
+  if (etat.hors) {
+    try {
+      const { data } = await sb.auth.getSession();
+      if (!data || !data.session) { toast("Internet est revenu. Reconnectez-vous pour tout synchroniser.", "error"); return; }
+      etat.hors = false;
+      await chargerDonnees();
+      rendreTout();
+    } catch (e) { return; }
+  }
+  synchroniser();
+}
+window.addEventListener("online", reprendreEnLigne);
+window.addEventListener("offline", rendreBandeau);
+
+// Les ventes en attente, présentées comme des ventes normales
+function ventesEnAttente() {
+  return etat.file.filter((i) => i.type === "vente").map((i) => ({
+    id: "attente-" + i.cle, client_nom: i.args.p_client_nom, client_prenom: i.args.p_client_prenom,
+    total: i.resume.total, created_at: i.quand, attente: true, lignes: i.resume.lignes,
+  })).reverse();
+}
+
+function dettesAffichees() {
+  const liste = etat.dettes.map((d) => ({ ...d, attente: false }));
+  etat.file.filter((i) => i.type === "paiement").forEach((i) => {
+    const d = liste.find((x) => x.id === i.args.p_dette_id);
+    if (d) d.paye += i.args.p_montant;
+  });
+  const locales = etat.file.filter((i) => i.type === "credit").map((i) => ({
+    id: "attente-" + i.cle, client_nom: i.args.p_client_nom, client_prenom: i.args.p_client_prenom,
+    total: i.resume.total, paye: i.args.p_verse, created_at: i.quand, attente: true,
+  })).reverse();
+  return locales.concat(liste.filter((d) => d.paye < d.total));
+}
+
+function totauxAffiches() {
+  const t = {};
+  ["jour", "semaine", "mois"].forEach((k) => { t[k] = [(etat.totaux[k] || [0, 0])[0], (etat.totaux[k] || [0, 0])[1]]; });
+  const bornes = { jour: debutJour().getTime(), semaine: debutSemaine().getTime(), mois: debutMois().getTime() };
+  etat.file.forEach((it) => {
+    const argent = it.type === "vente" ? it.resume.total : it.type === "credit" ? it.args.p_verse : it.args.p_montant;
+    const nb = it.type === "vente" ? 1 : 0;
+    const quand = new Date(it.quand).getTime();
+    Object.keys(bornes).forEach((k) => { if (quand >= bornes[k]) { t[k][0] += argent; t[k][1] += nb; } });
+  });
+  return t;
+}
+
+// ============================================================
+//  8. PAGES
+// ============================================================
+const ROUTES = { tableau: "Tableau de bord", produits: "Produits", ventes: "Ventes", parametres: "Paramètres" };
 
 function routeActuelle() {
   const h = window.location.hash.replace("#", "");
@@ -609,7 +1004,7 @@ function routeActuelle() {
 }
 
 function afficherPage(nom, deplacerFocus) {
-  fermerMenu();
+  fermerMenu(); fermerPicker();
   Object.keys(ROUTES).forEach((r) => { $("page-" + r).hidden = r !== nom; });
   document.querySelectorAll("[data-route]").forEach((a) => {
     if (a.dataset.route === nom) a.setAttribute("aria-current", "page");
@@ -623,58 +1018,53 @@ function afficherPage(nom, deplacerFocus) {
     if (h) h.focus({ preventScroll: true });
   }
 }
+window.addEventListener("hashchange", () => { if (vueActive === "app") afficherPage(routeActuelle()); });
 
-window.addEventListener("hashchange", () => {
-  if (vueActive === "app") afficherPage(routeActuelle());
-});
-
-// ============================================================
-//  Affichage
-// ============================================================
 function rendreTout() {
   rendreEntete();
   rendreTableau();
   rendreProduits();
   rendreVentes();
+  rendreDettes();
   rendrePanier();
-  rendreResultatsVente();
   rendreParametres();
+  rendreBandeau();
 }
 
 function rendreEntete() {
   const p = etat.pharmacie;
   $("sb-nom").textContent = p.nom;
   $("sb-ville").textContent = p.ville;
-  $("tb-pharmacie").textContent = [p.nom, p.ville].filter(Boolean).join(" · ");
-  $("bandeau-profil").hidden = !(p.nom === NOM_PAR_DEFAUT || !p.ville);
+  $("h-tableau").textContent = "Bonjour, " + p.nom;
+  const d = new Date().toLocaleDateString("fr-FR", { weekday: "long", day: "numeric", month: "long", year: "numeric" });
+  $("tb-date").textContent = d.charAt(0).toUpperCase() + d.slice(1) + (p.ville ? " · " + p.ville : "");
 }
 
 // ---------- Tableau de bord ----------
 function rendreTableau() {
   let perimes = 0, bientot = 0, bas = 0;
-  etat.produits.forEach((p) => {
+  etat.catalogue.forEach((p) => {
     const cles = alertes(p).map((a) => a.cle);
     if (cles.includes("perime")) perimes++;
     if (cles.includes("bientot")) bientot++;
     if (cles.includes("bas")) bas++;
   });
-  $("st-produits").textContent = formatNombre.format(etat.produits.length);
+  $("st-produits").textContent = formatNombre.format(etat.catalogue.length);
   $("st-perimes").textContent = perimes;
   $("st-bientot").textContent = bientot;
   $("st-bas").textContent = bas;
-  const [totalJour, nbJour] = etat.totaux.jour;
+  const [totalJour, nbJour] = totauxAffiches().jour;
   $("st-ventes").textContent = fcfa(totalJour);
-  $("st-ventes-label").textContent = "Ventes du jour (" + nbJour + (nbJour > 1 ? " ventes" : " vente") + ")";
+  $("st-ventes-label").textContent = "Ventes du jour · " + nbJour + (nbJour > 1 ? " ventes" : " vente");
 
-  // À surveiller : les plus urgents d'abord
   const liste = $("liste-surveiller");
   vider(liste);
-  const asurveiller = etat.produits
+  const asurveiller = etat.catalogue
     .map((p) => ({ p, al: alertes(p) }))
     .filter((x) => x.al.length > 0)
     .sort((a, b) => Math.min(...a.al.map((z) => z.rang)) - Math.min(...b.al.map((z) => z.rang)));
   if (asurveiller.length === 0) {
-    liste.appendChild(creer("li", "vide", etat.produits.length === 0
+    liste.appendChild(creer("li", "vide", etat.catalogue.length === 0
       ? "Aucun produit pour l'instant. Ajoutez-en dans Produits."
       : "Rien à signaler. Votre stock est en ordre."));
   }
@@ -689,15 +1079,13 @@ function rendreTableau() {
     li.appendChild(main);
     liste.appendChild(li);
   });
-  if (asurveiller.length > 8) {
-    liste.appendChild(creer("li", "vide vide-petit", "+ " + (asurveiller.length - 8) + " autres dans Produits"));
-  }
+  if (asurveiller.length > 8) liste.appendChild(creer("li", "vide vide-petit", "+ " + (asurveiller.length - 8) + " autres dans Produits"));
 
-  // Dernières ventes
   const dv = $("liste-dernieres");
   vider(dv);
-  if (etat.ventes.length === 0) dv.appendChild(creer("li", "vide", "Aucune vente pour l'instant."));
-  etat.ventes.slice(0, 5).forEach((v) => dv.appendChild(creerLigneVente(v)));
+  const recentes = ventesEnAttente().concat(etat.ventes).slice(0, 5);
+  if (recentes.length === 0) dv.appendChild(creer("li", "vide", "Aucune vente pour l'instant."));
+  recentes.forEach((v) => dv.appendChild(creerLigneVente(v)));
 }
 
 function creerLigneVente(v) {
@@ -708,17 +1096,26 @@ function creerLigneVente(v) {
   const main = creer("div", "item-main");
   main.appendChild(creer("div", "item-nom", nomClient(v)));
   main.appendChild(creer("div", "item-meta", dateRelative(v.created_at)));
-  const droite = creer("div", "item-droite", fcfa(v.total));
-  bouton.append(main, droite);
+  if (v.attente || v.a_credit) {
+    const b = creer("div", "item-badges");
+    b.appendChild(creer("span", "badge " + (v.attente ? "badge-low" : "badge-ok"), v.attente ? "En attente d'envoi" : "Crédit soldé"));
+    main.appendChild(b);
+  }
+  bouton.append(main, creer("div", "item-droite", fcfa(v.total)));
   bouton.addEventListener("click", () => ouvrirFacture(v));
   li.appendChild(bouton);
   return li;
 }
 
-// ---------- Produits ----------
+// ---------- Produits (liste locale : recherche et filtres instantanés) ----------
 function produitsFiltres() {
-  const terme = $("p-search").value.trim().toLowerCase();
-  return etat.produits.filter((p) => !terme || p.nom.toLowerCase().includes(terme));
+  const terme = normaliser($("p-search").value.trim());
+  return etat.catalogue.filter((p) => {
+    if (terme && !normaliser(p.nom).includes(terme)) return false;
+    if (etat.filtre === "tous") return true;
+    return alertes(p).some((a) => (etat.filtre === "perimes" && a.cle === "perime") ||
+      (etat.filtre === "bientot" && a.cle === "bientot") || (etat.filtre === "bas" && a.cle === "bas"));
+  });
 }
 
 function boutonPoints(p) {
@@ -732,23 +1129,27 @@ function boutonPoints(p) {
 }
 
 function rendreProduits() {
-  const visibles = produitsFiltres();
+  const tous = produitsFiltres();
+  const visibles = tous.slice(0, etat.nbAffiches);
   const corps = $("tb-produits");
   const cartes = $("cards-produits");
   vider(corps); vider(cartes);
 
+  $("p-count").textContent = formatNombre.format(etat.catalogue.length) + (etat.catalogue.length > 1 ? " produits" : " produit") +
+    (tous.length !== etat.catalogue.length ? " · " + formatNombre.format(tous.length) + " affiché" + (tous.length > 1 ? "s" : "") : "");
+
   const vide = $("p-empty");
-  if (visibles.length === 0) {
+  if (tous.length === 0) {
     vide.hidden = false;
-    vide.textContent = etat.produits.length === 0
-      ? "Aucun produit pour l'instant. Appuyez sur « Ajouter » pour créer le premier."
-      : "Aucun produit ne correspond à votre recherche.";
+    vide.textContent = etat.catalogue.length === 0
+      ? "Aucun produit pour l'instant. Appuyez sur « + » pour créer le premier."
+      : "Aucun produit ne correspond.";
   } else {
     vide.hidden = true;
   }
+  $("p-plus").hidden = tous.length <= visibles.length;
 
   visibles.forEach((p) => {
-    // Ligne de table (ordinateur)
     const tr = creer("tr");
     tr.appendChild(creer("td", "nom", p.nom));
     tr.appendChild(creer("td", "num", formatNombre.format(p.quantite)));
@@ -765,12 +1166,11 @@ function rendreProduits() {
     tr.appendChild(tdAct);
     corps.appendChild(tr);
 
-    // Bloc compact (téléphone)
+    // Bloc compact (téléphone) : le nom prend toute la largeur, sans image
     const li = creer("li", "item");
     const main = creer("div", "item-main");
     main.appendChild(creer("div", "item-nom", p.nom));
-    main.appendChild(creer("div", "item-meta",
-      "Qté " + formatNombre.format(p.quantite) + " · " + (p.prix > 0 ? fcfa(p.prix) : "Prix à définir")));
+    main.appendChild(creer("div", "item-meta", "Qté " + formatNombre.format(p.quantite) + " · " + (p.prix > 0 ? fcfa(p.prix) : "Prix à définir")));
     main.appendChild(creer("div", "item-meta", detailPeremption(p)));
     const b = creer("div", "item-badges");
     b.appendChild(creerBadges(p));
@@ -779,13 +1179,23 @@ function rendreProduits() {
     cartes.appendChild(li);
   });
 }
-$("p-search").addEventListener("input", rendreProduits);
+$("p-search").addEventListener("input", () => { etat.nbAffiches = PAGE_PRODUITS; rendreProduits(); });
+$("p-plus").addEventListener("click", () => { etat.nbAffiches += PAGE_PRODUITS; rendreProduits(); });
+$("p-filtres").addEventListener("click", (e) => {
+  const c = e.target.closest(".chip");
+  if (!c) return;
+  etat.filtre = c.dataset.filtre;
+  etat.nbAffiches = PAGE_PRODUITS;
+  document.querySelectorAll("#p-filtres .chip").forEach((x) => {
+    x.classList.toggle("is-active", x === c);
+    x.setAttribute("aria-pressed", String(x === c));
+  });
+  rendreProduits();
+});
 
 // Menu des trois points : petit menu sur ordinateur, panneau du bas sur téléphone
 let menuOuvert = null;
-function fermerMenu() {
-  if (menuOuvert) { menuOuvert.remove(); menuOuvert = null; }
-}
+function fermerMenu() { if (menuOuvert) { menuOuvert.remove(); menuOuvert = null; } }
 
 function ouvrirActions(p, bouton) {
   fermerMenu();
@@ -808,16 +1218,15 @@ function ouvrirActions(p, bouton) {
   menu.append(bMod, bSup);
   document.body.appendChild(menu);
   const r = bouton.getBoundingClientRect();
-  const largeur = menu.offsetWidth;
-  const hauteur = menu.offsetHeight;
-  const bas = r.bottom + 6 + hauteur > window.innerHeight;
-  menu.style.top = (bas ? r.top - hauteur - 6 : r.bottom + 6) + "px";
+  const largeur = menu.offsetWidth, hauteur = menu.offsetHeight;
+  const enHaut = r.bottom + 6 + hauteur > window.innerHeight;
+  menu.style.top = (enHaut ? r.top - hauteur - 6 : r.bottom + 6) + "px";
   menu.style.left = Math.max(8, r.right - largeur) + "px";
   menuOuvert = menu;
   bMod.focus();
 }
 document.addEventListener("click", (e) => { if (menuOuvert && !menuOuvert.contains(e.target)) fermerMenu(); });
-document.addEventListener("keydown", (e) => { if (e.key === "Escape") fermerMenu(); });
+document.addEventListener("keydown", (e) => { if (e.key === "Escape") { fermerMenu(); fermerPicker(); } });
 window.addEventListener("resize", fermerMenu);
 window.addEventListener("scroll", fermerMenu, true);
 
@@ -825,8 +1234,15 @@ $("da-modifier").addEventListener("click", () => { fermerDlg($("dlg-actions")); 
 $("da-supprimer").addEventListener("click", () => { fermerDlg($("dlg-actions")); supprimerProduit(etat.produitMenu); });
 $("da-fermer").addEventListener("click", () => fermerDlg($("dlg-actions")));
 
+function internetRequis() {
+  if (navigator.onLine && !etat.hors) return false;
+  toast("Une connexion internet est nécessaire pour modifier les produits.", "error");
+  return true;
+}
+
 // ---------- Ajouter / modifier un produit ----------
 function ouvrirFormProduit(p) {
+  if (internetRequis()) return;
   etat.enEdition = p ? p.id : null;
   $("dp-titre").textContent = p ? "Modifier le produit" : "Ajouter un produit";
   $("dp-submit").textContent = p ? "Enregistrer" : "Ajouter";
@@ -842,6 +1258,11 @@ function ouvrirFormProduit(p) {
 $("btn-ajouter").addEventListener("click", () => ouvrirFormProduit(null));
 $("dp-cancel").addEventListener("click", () => fermerDlg($("dlg-produit")));
 $("dp-fermer").addEventListener("click", () => fermerDlg($("dlg-produit")));
+
+function trierCatalogue() {
+  etat.catalogue.sort((a, b) => a.nom.localeCompare(b.nom, "fr", { sensitivity: "base" }));
+  ecrire(cle("cat"), etat.catalogue);
+}
 
 $("form-produit").addEventListener("submit", async (e) => {
   e.preventDefault();
@@ -861,14 +1282,20 @@ $("form-produit").addEventListener("submit", async (e) => {
   occupe(btn, true, "Enregistrement…");
   try {
     const modif = Boolean(etat.enEdition);
-    const r = modif
-      ? await sb.from("produits").update(donnees).eq("id", etat.enEdition)
-      : await sb.from("produits").insert(donnees);
-    if (r.error) throw r.error;
+    if (modif) {
+      const r = await sb.from("produits").update(donnees).eq("id", etat.enEdition);
+      if (r.error) throw r.error;
+      const p = etat.catalogue.find((x) => x.id === etat.enEdition);
+      if (p) Object.assign(p, donnees);
+    } else {
+      const r = await sb.from("produits").insert(donnees).select("id").single();
+      if (r.error) throw r.error;
+      etat.catalogue.push({ id: r.data.id, ...donnees });
+    }
+    trierCatalogue();
     fermerDlg($("dlg-produit"));
     toast(modif ? "Produit modifié." : "Produit ajouté.", "ok");
-    await chargerProduits();
-    rendreTableau(); rendreProduits(); rendreResultatsVente();
+    rendreTableau(); rendreProduits();
   } catch (err) {
     message("dp-msg", traduireErreur(err), "error");
   } finally {
@@ -877,70 +1304,75 @@ $("form-produit").addEventListener("submit", async (e) => {
 });
 
 async function supprimerProduit(p) {
+  if (internetRequis()) return;
   const ok = await confirmer(
     "Supprimer ce produit ?",
     "« " + p.nom + " » sera supprimé définitivement. L'historique de vos ventes est conservé.",
-    "Supprimer"
-  );
+    "Supprimer");
   if (!ok) return;
   const { error } = await sb.from("produits").delete().eq("id", p.id);
-  if (error) {
-    message("p-list-msg", traduireErreur(error), "error");
-    return;
-  }
-  // Le produit ne doit plus rester dans un panier en cours
+  if (error) { message("p-list-msg", traduireErreur(error), "error"); return; }
+  etat.catalogue = etat.catalogue.filter((x) => x.id !== p.id);
   etat.panier = etat.panier.filter((l) => l.id !== p.id);
+  ecrire(cle("cat"), etat.catalogue);
   toast("Produit supprimé.", "ok");
-  try {
-    await chargerProduits();
-    rendreTableau(); rendreProduits(); rendrePanier(); rendreResultatsVente();
-  } catch (err) {
-    message("p-list-msg", traduireErreur(err), "error");
-  }
+  rendreTableau(); rendreProduits(); rendrePanier();
 }
 
-// ---------- Ventes ----------
-function rendreVentes() {
-  const t = etat.totaux;
-  $("tot-jour").textContent = fcfa(t.jour[0]);
-  $("tot-jour-label").textContent = "Aujourd'hui · " + t.jour[1] + (t.jour[1] > 1 ? " ventes" : " vente");
-  $("tot-semaine").textContent = fcfa(t.semaine[0]);
-  $("tot-semaine-label").textContent = "Cette semaine · " + t.semaine[1] + (t.semaine[1] > 1 ? " ventes" : " vente");
-  $("tot-mois").textContent = fcfa(t.mois[0]);
-  $("tot-mois-label").textContent = "Ce mois · " + t.mois[1] + (t.mois[1] > 1 ? " ventes" : " vente");
-
-  const liste = $("v-historique");
-  vider(liste);
-  if (etat.ventes.length === 0) liste.appendChild(creer("li", "vide", "Aucune vente enregistrée pour l'instant."));
-  etat.ventes.forEach((v) => liste.appendChild(creerLigneVente(v)));
-  $("v-plus").hidden = !etat.ventesPlus;
+// ---------- Ventes : onglets ----------
+function choisirOngletVentes(nom) {
+  document.querySelectorAll("[data-vtab]").forEach((t) => {
+    const actif = t.dataset.vtab === nom;
+    t.classList.toggle("is-active", actif);
+    t.setAttribute("aria-selected", String(actif));
+    t.tabIndex = actif ? 0 : -1;
+    $("vpanel-" + t.dataset.vtab).hidden = !actif;
+  });
+  if (nom !== "nouvelle") fermerPicker();
 }
-
-$("v-plus").addEventListener("click", async () => {
-  const btn = $("v-plus");
-  occupe(btn, true, "Chargement…");
-  try {
-    etat.limiteVentes += PAGE_VENTES;
-    await chargerVentes();
-    rendreVentes();
-  } catch (err) {
-    message("v-histo-msg", traduireErreur(err), "error");
-  } finally {
-    occupe(btn, false);
-  }
+document.querySelectorAll("[data-vtab]").forEach((t) => {
+  t.addEventListener("click", () => choisirOngletVentes(t.dataset.vtab));
+  t.addEventListener("keydown", (e) => {
+    if (e.key !== "ArrowRight" && e.key !== "ArrowLeft") return;
+    const ordre = ["nouvelle", "histo", "dettes"];
+    const i = ordre.indexOf(t.dataset.vtab) + (e.key === "ArrowRight" ? 1 : -1);
+    const suivant = ordre[(i + ordre.length) % ordre.length];
+    choisirOngletVentes(suivant);
+    $("vtab-" + suivant).focus();
+  });
 });
 
-// Recherche de produits pour le panier
-function rendreResultatsVente() {
-  const zone = $("v-results");
+// ---------- Ventes : choix d'un produit dans le stock ----------
+function ouvrirPicker() {
+  $("picker").hidden = false;
+  $("picker-fond").hidden = false;
+  $("v-ajouter").setAttribute("aria-expanded", "true");
+  $("pk-search").value = "";
+  rendrePicker();
+  if (MQ_BUREAU.matches) $("pk-search").focus();
+}
+function fermerPicker() {
+  $("picker").hidden = true;
+  $("picker-fond").hidden = true;
+  $("v-ajouter").setAttribute("aria-expanded", "false");
+}
+$("v-ajouter").addEventListener("click", () => { if ($("picker").hidden) ouvrirPicker(); else fermerPicker(); });
+$("pk-fermer").addEventListener("click", fermerPicker);
+$("picker-fond").addEventListener("click", fermerPicker);
+document.addEventListener("click", (e) => {
+  if (!$("picker").hidden && MQ_BUREAU.matches && !e.target.closest(".picker-zone")) fermerPicker();
+});
+$("pk-search").addEventListener("input", rendrePicker);
+
+function rendrePicker() {
+  const zone = $("pk-liste");
   vider(zone);
-  const terme = $("v-search").value.trim().toLowerCase();
-  if (!terme) return;
-  const trouves = etat.produits
-    .filter((p) => p.quantite > 0 && p.nom.toLowerCase().includes(terme))
-    .slice(0, 6);
+  const terme = normaliser($("pk-search").value.trim());
+  const trouves = etat.catalogue.filter((p) => !terme || normaliser(p.nom).includes(terme)).slice(0, 60);
   if (trouves.length === 0) {
-    zone.appendChild(creer("li", "vide vide-petit", "Aucun produit disponible ne correspond."));
+    zone.appendChild(creer("li", "vide vide-petit", etat.catalogue.length === 0
+      ? "Aucun produit en stock. Ajoutez-en dans Produits."
+      : "Aucun produit ne correspond."));
     return;
   }
   trouves.forEach((p) => {
@@ -949,41 +1381,33 @@ function rendreResultatsVente() {
     b.type = "button";
     const gauche = creer("span");
     gauche.appendChild(document.createTextNode(p.nom));
-    gauche.appendChild(creer("small", "", "En stock : " + formatNombre.format(p.quantite)));
-    const droite = creer("span", "resultat-prix", p.prix > 0 ? fcfa(p.prix) : "Prix à définir");
-    b.append(gauche, droite);
-    if (p.prix <= 0) {
+    gauche.appendChild(creer("small", "", p.quantite > 0 ? "En stock : " + formatNombre.format(p.quantite) : "Rupture de stock"));
+    b.append(gauche, creer("span", "resultat-prix", p.prix > 0 ? fcfa(p.prix) : "Prix à définir"));
+    if (p.quantite <= 0 || p.prix <= 0) {
       b.disabled = true;
-      b.title = "Définissez d'abord le prix de ce produit dans Produits.";
+      b.title = p.quantite <= 0 ? "Rupture de stock" : "Définissez d'abord le prix de ce produit dans Produits.";
     } else {
-      b.addEventListener("click", () => ajouterAuPanier(p));
+      b.addEventListener("click", () => { ajouterAuPanier(p); fermerPicker(); });
     }
     li.appendChild(b);
     zone.appendChild(li);
   });
 }
-$("v-search").addEventListener("input", rendreResultatsVente);
 
 function ajouterAuPanier(p) {
   message("v-msg", "");
   const ligne = etat.panier.find((l) => l.id === p.id);
   if (ligne) {
-    if (ligne.quantite >= p.quantite) {
-      message("v-msg", "Stock maximum atteint pour « " + p.nom + " » (" + p.quantite + ").", "error");
-      return;
-    }
+    if (ligne.quantite >= p.quantite) { message("v-msg", "Stock maximum atteint pour « " + p.nom + " » (" + p.quantite + ").", "error"); return; }
     ligne.quantite += 1;
+    ligne.stock = p.quantite;
   } else {
     etat.panier.push({ id: p.id, nom: p.nom, prix: p.prix, stock: p.quantite, quantite: 1 });
   }
-  $("v-search").value = "";
-  rendreResultatsVente();
   rendrePanier();
 }
 
-function totalPanier() {
-  return etat.panier.reduce((s, l) => s + l.quantite * l.prix, 0);
-}
+function totalPanier() { return etat.panier.reduce((s, l) => s + l.quantite * l.prix, 0); }
 
 function rendrePanier() {
   const liste = $("v-cart");
@@ -1016,40 +1440,237 @@ function rendrePanier() {
     liste.appendChild(li);
   });
   $("v-total").textContent = fcfa(totalPanier());
+  majCredit();
 }
+
+// ---------- Ventes : vente à crédit ----------
+function majCredit() {
+  const credit = $("v-credit").checked;
+  $("v-credit-zone").hidden = !credit;
+  const verse = parseInt($("v-verse").value, 10) || 0;
+  $("v-reste").textContent = fcfa(Math.max(0, totalPanier() - verse));
+  const btn = $("v-submit");
+  if (!btn.disabled) btn.textContent = credit ? "Enregistrer à crédit" : "Enregistrer la vente";
+}
+$("v-credit").addEventListener("change", majCredit);
+$("v-verse").addEventListener("input", majCredit);
 
 $("form-vente").addEventListener("submit", async (e) => {
   e.preventDefault();
   if (etat.panier.length === 0) return message("v-msg", "Ajoutez au moins un produit au panier.", "error");
+  const credit = $("v-credit").checked;
+  const prenom = $("v-prenom").value.trim();
+  const nom = $("v-nom").value.trim();
+  const total = totalPanier();
+  const verse = parseInt($("v-verse").value, 10) || 0;
+
+  if (credit) {
+    if (!prenom && !nom) return message("v-msg", "Pour une vente à crédit, indiquez le nom du client.", "error");
+    if (verse < 0) return message("v-msg", "Le montant versé ne peut pas être négatif.", "error");
+    if (verse >= total) return message("v-msg", "Le montant versé doit être inférieur au total. Sinon, décochez « Vente à crédit ».", "error");
+  }
 
   const btn = $("v-submit");
   occupe(btn, true, "Enregistrement…");
   message("v-msg", "");
   try {
     const lignes = etat.panier.map((l) => ({ produit_id: l.id, quantite: l.quantite }));
-    const { data: venteId, error } = await sb.rpc("enregistrer_vente", {
-      p_client_nom: $("v-nom").value.trim() || null,
-      p_client_prenom: $("v-prenom").value.trim() || null,
-      p_lignes: lignes,
+    const resume = {
+      client: [prenom, nom].filter(Boolean).join(" ") || "Client non renseigné",
+      total,
+      lignes: etat.panier.map((l) => ({ nom_produit: l.nom, quantite: l.quantite, prix_unitaire: l.prix, sous_total: l.quantite * l.prix })),
+    };
+    const item = {
+      cle: uuid(), type: credit ? "credit" : "vente", quand: new Date().toISOString(),
+      args: { p_client_nom: nom || null, p_client_prenom: prenom || null, p_lignes: lignes, ...(credit ? { p_verse: verse } : {}) },
+      resume,
+    };
+    const r = await executer(item);
+
+    // Le stock baisse tout de suite à l'écran (et sur l'appareil)
+    etat.panier.forEach((l) => {
+      const p = etat.catalogue.find((x) => x.id === l.id);
+      if (p) p.quantite = Math.max(0, p.quantite - l.quantite);
     });
-    if (error) throw error;
+    ecrire(cle("cat"), etat.catalogue);
+    const venteLocale = { id: "attente-" + item.cle, client_nom: nom, client_prenom: prenom, total, created_at: item.quand, attente: true, lignes: resume.lignes };
 
     etat.panier = [];
     $("form-vente").reset();
+    $("v-credit-zone").hidden = true;
     rendrePanier();
-    rendreResultatsVente();
-    toast("Vente enregistrée.", "ok");
 
-    // Le stock a changé : on recharge tout ce qui en dépend
-    await Promise.all([chargerProduits(), chargerVentes()]);
-    rendreTableau(); rendreProduits(); rendreVentes(); rendreResultatsVente();
-
-    const vente = etat.ventes.find((v) => v.id === venteId);
-    if (vente) ouvrirFacture(vente);
+    if (r.enFile) {
+      toast(credit ? "Vente à crédit enregistrée (envoi dès le retour d'internet)." : "Vente enregistrée (envoi dès le retour d'internet).", "ok");
+      rendreTout();
+      if (!credit) ouvrirFacture(venteLocale);
+    } else {
+      toast(credit ? "Vente à crédit enregistrée." : "Vente enregistrée.", "ok");
+      await Promise.all([chargerVentes(), chargerDettes()]);
+      sauverCache();
+      rendreTout();
+      if (!credit) {
+        const vente = etat.ventes.find((v) => v.id === r.data);
+        if (vente) ouvrirFacture(vente);
+      } else {
+        choisirOngletVentes("dettes");
+      }
+    }
   } catch (err) {
     message("v-msg", traduireErreur(err), "error");
-    // En cas de stock insuffisant, on remet les chiffres à jour
-    try { await chargerProduits(); rendreProduits(); rendreResultatsVente(); } catch (e2) { /* ignoré */ }
+  } finally {
+    occupe(btn, false);
+    majCredit();
+  }
+});
+
+// ---------- Ventes : historique et recettes ----------
+function rendreVentes() {
+  const t = totauxAffiches();
+  const nb = (n) => n + (n > 1 ? " ventes" : " vente");
+  $("tot-jour").textContent = fcfa(t.jour[0]);
+  $("tot-jour-label").textContent = "Aujourd'hui · " + nb(t.jour[1]);
+  $("tot-semaine").textContent = fcfa(t.semaine[0]);
+  $("tot-semaine-label").textContent = "Cette semaine · " + nb(t.semaine[1]);
+  $("tot-mois").textContent = fcfa(t.mois[0]);
+  $("tot-mois-label").textContent = "Ce mois · " + nb(t.mois[1]);
+
+  const liste = $("v-historique");
+  vider(liste);
+  const toutes = ventesEnAttente().concat(etat.ventes);
+  if (toutes.length === 0) liste.appendChild(creer("li", "vide", "Aucune vente enregistrée pour l'instant."));
+  toutes.forEach((v) => liste.appendChild(creerLigneVente(v)));
+  $("v-plus").hidden = !etat.ventesPlus;
+}
+
+$("v-plus").addEventListener("click", async () => {
+  if (!navigator.onLine || etat.hors) { message("v-histo-msg", "Connexion internet requise pour voir plus de ventes.", "error"); return; }
+  const btn = $("v-plus");
+  occupe(btn, true, "Chargement…");
+  try {
+    etat.limiteVentes += PAGE_VENTES;
+    await chargerVentes();
+    rendreVentes();
+  } catch (err) {
+    message("v-histo-msg", traduireErreur(err), "error");
+  } finally {
+    occupe(btn, false);
+  }
+});
+
+// ---------- Dettes (cahier) ----------
+function rendreDettes() {
+  const dettes = dettesAffichees();
+  const total = dettes.reduce((s, d) => s + (d.total - d.paye), 0);
+  $("dt-total").textContent = fcfa(total);
+  $("dt-nb").textContent = String(dettes.length);
+  $("dt-pastille").hidden = dettes.length === 0;
+  $("dt-pastille").textContent = String(dettes.length);
+
+  const liste = $("dt-liste");
+  vider(liste);
+  if (dettes.length === 0) liste.appendChild(creer("li", "vide", "Aucune dette en cours. Les clients à crédit apparaîtront ici."));
+  dettes.forEach((d) => {
+    const li = creer("li", "item est-cliquable");
+    const b = creer("button", "item-bouton");
+    b.type = "button";
+    const main = creer("div", "item-main");
+    main.appendChild(creer("div", "item-nom", nomClient(d)));
+    main.appendChild(creer("div", "item-meta", "Crédit du " + dateCourte(d.created_at) + " · payé " + fcfa(d.paye) + " sur " + fcfa(d.total)));
+    if (d.attente) {
+      const bd = creer("div", "item-badges");
+      bd.appendChild(creer("span", "badge badge-low", "En attente d'envoi"));
+      main.appendChild(bd);
+    }
+    b.append(main, creer("div", "item-droite dette", fcfa(d.total - d.paye)));
+    b.addEventListener("click", () => {
+      if (d.attente) { toast("Cette dette sera disponible dès l'envoi (retour d'internet).", "error"); return; }
+      ouvrirDette(d);
+    });
+    li.appendChild(b);
+    liste.appendChild(li);
+  });
+}
+
+function majDialogDette() {
+  const d = dettesAffichees().find((x) => x.id === etat.detteOuverte.id) || etat.detteOuverte;
+  etat.detteOuverte = d;
+  $("dd-total").textContent = fcfa(d.total);
+  $("dd-paye").textContent = fcfa(d.paye);
+  $("dd-reste").textContent = fcfa(d.total - d.paye);
+  $("dd-montant").max = d.total - d.paye;
+}
+
+async function ouvrirDette(d) {
+  etat.detteOuverte = d;
+  $("dd-titre").textContent = nomClient(d);
+  $("dd-date").textContent = "Crédit du " + dateHeure(d.created_at);
+  $("dd-montant").value = "";
+  message("dd-msg", "");
+  majDialogDette();
+  const zone = $("dd-lignes");
+  vider(zone);
+  ouvrirDlg($("dlg-dette"));
+  if (!navigator.onLine || etat.hors) { zone.appendChild(creer("li", "", "Détail des produits indisponible sans internet.")); return; }
+  const r = await sb.from("lignes_dette").select("nom_produit, quantite, sous_total").eq("dette_id", d.id).order("nom_produit");
+  if (r.error) { zone.appendChild(creer("li", "", traduireErreur(r.error))); return; }
+  (r.data || []).forEach((l) => {
+    const li = creer("li");
+    li.append(creer("span", "", l.quantite + " × " + l.nom_produit), creer("span", "", fcfa(l.sous_total)));
+    zone.appendChild(li);
+  });
+}
+$("dd-fermer").addEventListener("click", () => fermerDlg($("dlg-dette")));
+$("dd-solder").addEventListener("click", () => {
+  $("dd-montant").value = etat.detteOuverte.total - etat.detteOuverte.paye;
+  $("form-paiement").requestSubmit();
+});
+
+$("form-paiement").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const d = etat.detteOuverte;
+  const reste = d.total - d.paye;
+  const montant = parseInt($("dd-montant").value, 10);
+  if (Number.isNaN(montant) || montant < 1) return message("dd-msg", "Saisissez le montant reçu.", "error");
+  if (montant > reste) return message("dd-msg", "Le montant dépasse le reste à payer (" + fcfa(reste) + ").", "error");
+
+  const btn = $("dd-submit");
+  occupe(btn, true, "Enregistrement…");
+  message("dd-msg", "");
+  try {
+    const item = {
+      cle: uuid(), type: "paiement", quand: new Date().toISOString(),
+      args: { p_dette_id: d.id, p_montant: montant },
+      resume: { montant, client: nomClient(d), solde: montant === reste },
+    };
+    const r = await executer(item);
+    if (r.enFile) {
+      rendreTout();
+      if (montant === reste) {
+        fermerDlg($("dlg-dette"));
+        toast("Dette soldée. La facture sera disponible après l'envoi (retour d'internet).", "ok");
+      } else {
+        majDialogDette();
+        $("dd-montant").value = "";
+        toast("Paiement enregistré (envoi dès le retour d'internet).", "ok");
+      }
+    } else {
+      await Promise.all([chargerVentes(), chargerDettes()]);
+      sauverCache();
+      rendreTout();
+      if (r.data) {
+        fermerDlg($("dlg-dette"));
+        toast("Dette soldée. Voici la facture.", "ok");
+        const vr = await sb.from("ventes").select("id, client_nom, client_prenom, total, created_at, a_credit").eq("id", r.data).maybeSingle();
+        if (vr.data) ouvrirFacture(vr.data);
+      } else {
+        majDialogDette();
+        $("dd-montant").value = "";
+        toast("Paiement enregistré.", "ok");
+      }
+    }
+  } catch (err) {
+    message("dd-msg", traduireErreur(err), "error");
   } finally {
     occupe(btn, false);
   }
@@ -1062,16 +1683,23 @@ async function ouvrirFacture(vente) {
   zone.appendChild(creer("p", "", "Chargement de la facture…"));
   ouvrirDlg($("dlg-facture"));
 
-  const { data, error } = await sb
-    .from("lignes_vente")
-    .select("nom_produit, quantite, prix_unitaire, sous_total")
-    .eq("vente_id", vente.id)
-    .order("nom_produit", { ascending: true });
-  vider(zone);
-  if (error) {
-    zone.appendChild(creer("p", "", traduireErreur(error)));
-    return;
+  let lignes = vente.lignes || null;
+  let detailsAbsents = false;
+  if (!lignes) {
+    if (!navigator.onLine || etat.hors) {
+      detailsAbsents = true; lignes = [];
+    } else {
+      const { data, error } = await sb
+        .from("lignes_vente")
+        .select("nom_produit, quantite, prix_unitaire, sous_total")
+        .eq("vente_id", vente.id)
+        .order("nom_produit", { ascending: true });
+      if (error) { vider(zone); zone.appendChild(creer("p", "", traduireErreur(error))); return; }
+      lignes = data || [];
+      detailsAbsents = lignes.length === 0;
+    }
   }
+  vider(zone);
 
   const ent = creer("div", "fa-entete");
   const gauche = creer("div");
@@ -1081,7 +1709,7 @@ async function ouvrirFacture(vente) {
   const titre = creer("p", "fa-titre", "Facture");
   titre.id = "fa-titre";
   droite.appendChild(titre);
-  droite.appendChild(creer("p", "", "N° " + String(vente.id).slice(0, 8).toUpperCase()));
+  droite.appendChild(creer("p", "", vente.attente ? "N° en attente" : "N° " + String(vente.id).slice(0, 8).toUpperCase()));
   ent.append(gauche, droite);
   zone.appendChild(ent);
 
@@ -1090,29 +1718,35 @@ async function ouvrirFacture(vente) {
   info.appendChild(creer("div", "", "Client : " + nomClient(vente)));
   zone.appendChild(info);
 
-  const table = creer("table", "fa-table");
-  const thead = creer("thead");
-  const trh = creer("tr");
-  [["Produit", ""], ["Qté", "num"], ["Prix", "num"], ["Total", "num"]].forEach(([t, c]) => {
-    const th = creer("th", c, t); th.scope = "col"; trh.appendChild(th);
-  });
-  thead.appendChild(trh);
-  table.appendChild(thead);
-  const tbody = creer("tbody");
-  (data || []).forEach((l) => {
-    const tr = creer("tr");
-    tr.appendChild(creer("td", "", l.nom_produit));
-    tr.appendChild(creer("td", "num", String(l.quantite)));
-    tr.appendChild(creer("td", "num", fcfa(l.prix_unitaire)));
-    tr.appendChild(creer("td", "num", fcfa(l.sous_total)));
-    tbody.appendChild(tr);
-  });
-  table.appendChild(tbody);
-  zone.appendChild(table);
+  if (detailsAbsents) {
+    zone.appendChild(creer("p", "fa-note", "Le détail des produits n'est plus conservé pour cette vente (seules les 5 dernières factures sont détaillées). Le total reste enregistré."));
+  } else {
+    const table = creer("table", "fa-table");
+    const thead = creer("thead");
+    const trh = creer("tr");
+    [["Produit", ""], ["Qté", "num"], ["Prix", "num"], ["Total", "num"]].forEach(([t, c]) => {
+      const th = creer("th", c, t); th.scope = "col"; trh.appendChild(th);
+    });
+    thead.appendChild(trh);
+    table.appendChild(thead);
+    const tbody = creer("tbody");
+    lignes.forEach((l) => {
+      const tr = creer("tr");
+      tr.appendChild(creer("td", "", l.nom_produit));
+      tr.appendChild(creer("td", "num", String(l.quantite)));
+      tr.appendChild(creer("td", "num", fcfa(l.prix_unitaire)));
+      tr.appendChild(creer("td", "num", fcfa(l.sous_total)));
+      tbody.appendChild(tr);
+    });
+    table.appendChild(tbody);
+    zone.appendChild(table);
+  }
 
   const total = creer("div", "fa-total");
   total.append(creer("span", "", "Total"), creer("span", "", fcfa(vente.total)));
   zone.appendChild(total);
+  if (vente.a_credit) zone.appendChild(creer("p", "fa-note", "Vente à crédit entièrement réglée."));
+  if (vente.attente) zone.appendChild(creer("p", "fa-note", "Vente faite sans internet : elle sera envoyée automatiquement au retour du réseau."));
   zone.appendChild(creer("p", "fa-merci", "Merci de votre visite."));
 }
 $("fa-close").addEventListener("click", () => fermerDlg($("dlg-facture")));
@@ -1123,6 +1757,7 @@ function rendreParametres() {
   $("set-nom").value = etat.pharmacie.nom === NOM_PAR_DEFAUT ? "" : etat.pharmacie.nom;
   $("set-ville").value = etat.pharmacie.ville;
   $("set-email").value = etat.email;
+  appliquerTheme(themeActuel());
 }
 
 $("form-pharmacie").addEventListener("submit", async (e) => {
@@ -1140,6 +1775,7 @@ $("form-pharmacie").addEventListener("submit", async (e) => {
     if (!data || data.length === 0) throw new Error("update refused");
     etat.pharmacie = { nom: data[0].nom, ville: data[0].ville };
     rendreEntete();
+    sauverCache();
     message("set-msg", "Informations enregistrées.", "ok");
   } catch (err) {
     message("set-msg", traduireErreur(err), "error");
@@ -1170,20 +1806,80 @@ $("form-mdp").addEventListener("submit", async (e) => {
   }
 });
 
+// Installation sur l'écran d'accueil
+let inviteInstallation = null;
+window.addEventListener("beforeinstallprompt", (e) => {
+  e.preventDefault();
+  inviteInstallation = e;
+  $("btn-installer").hidden = false;
+});
+window.addEventListener("appinstalled", () => { $("btn-installer").hidden = true; toast("Application installée.", "ok"); });
+$("btn-installer").addEventListener("click", async () => {
+  if (!inviteInstallation) return;
+  inviteInstallation.prompt();
+  try { await inviteInstallation.userChoice; } catch (e) { /* ignoré */ }
+  inviteInstallation = null;
+  $("btn-installer").hidden = true;
+});
+(function aideIphone() {
+  const ios = /iphone|ipad|ipod/i.test(navigator.userAgent);
+  const installee = window.matchMedia("(display-mode: standalone)").matches || window.navigator.standalone;
+  $("aide-ios").hidden = !(ios && !installee);
+})();
+
 // ============================================================
-//  Administrateur : liste des pharmacies
+//  9. ADMINISTRATEUR
 // ============================================================
+function choisirOngletAdmin(nom) {
+  document.querySelectorAll("[data-atab]").forEach((t) => {
+    const actif = t.dataset.atab === nom;
+    t.classList.toggle("is-active", actif);
+    t.setAttribute("aria-selected", String(actif));
+    t.tabIndex = actif ? 0 : -1;
+    $("apanel-" + t.dataset.atab).hidden = !actif;
+  });
+}
+document.querySelectorAll("[data-atab]").forEach((t) => t.addEventListener("click", () => choisirOngletAdmin(t.dataset.atab)));
+
 async function chargerAdmin() {
-  const { data, error } = await sb.rpc("admin_lister_pharmacies");
-  if (error) throw error;
-  etat.pharmacies = data || [];
+  const [liste, stats] = await Promise.all([sb.rpc("admin_lister_pharmacies"), sb.rpc("admin_statistiques")]);
+  if (liste.error) throw liste.error;
+  etat.pharmacies = liste.data || [];
+  etat.statsAdmin = stats.error ? null : stats.data;
+  rendreStatsAdmin();
   rendreAdmin();
 }
 
+function rendreStatsAdmin() {
+  const s = etat.statsAdmin;
+  message("as-msg", s ? "" : "Statistiques indisponibles pour le moment.", s ? "" : "error");
+  $("as-total").textContent = formatNombre.format(s ? s.total_pharmacies : etat.pharmacies.length);
+  $("as-produits").textContent = formatNombre.format(s ? s.total_produits : 0);
+  $("as-semaine").textContent = formatNombre.format(s ? s.nouvelles_semaine : 0);
+  $("as-mois").textContent = formatNombre.format(s ? s.nouvelles_mois : 0);
+  const villes = (s && s.villes) || [];
+  $("as-nbvilles").textContent = villes.length + (villes.length > 1 ? " villes" : " ville");
+  const ul = $("as-villes");
+  vider(ul);
+  if (villes.length === 0) ul.appendChild(creer("li", "", "Aucune ville renseignée."));
+  villes.forEach((v) => {
+    const li = creer("li", "", v.ville + " ");
+    li.appendChild(creer("b", "", String(v.nb)));
+    ul.appendChild(li);
+  });
+}
+
 function rendreAdmin() {
-  const terme = $("adm-search").value.trim().toLowerCase();
+  const terme = normaliser($("adm-search").value.trim());
   const visibles = etat.pharmacies.filter((p) =>
-    !terme || [p.nom, p.ville, p.email].some((x) => (x || "").toLowerCase().includes(terme)));
+    !terme || [p.nom, p.ville, p.email].some((x) => normaliser(x).includes(terme)));
+  const tri = $("adm-tri").value;
+  visibles.sort((a, b) => {
+    if (tri === "nom") return (a.nom || "").localeCompare(b.nom || "", "fr", { sensitivity: "base" });
+    if (tri === "ville") return (a.ville || "").localeCompare(b.ville || "", "fr", { sensitivity: "base" });
+    if (tri === "produits") return (b.nb_produits || 0) - (a.nb_produits || 0);
+    return new Date(b.inscrit_le) - new Date(a.inscrit_le);
+  });
 
   const total = etat.pharmacies.length;
   $("adm-count").textContent = total + (total > 1 ? " pharmacies" : " pharmacie") +
@@ -1209,7 +1905,10 @@ function rendreAdmin() {
     tr.appendChild(creer("td", "num", formatNombre.format(p.nb_produits)));
     const td = creer("td", "actions-cell");
     td.style.width = "auto";
-    td.appendChild(boutonSupprimerPharmacie(p));
+    const groupe = creer("div", "badges");
+    groupe.style.justifyContent = "flex-end";
+    groupe.append(lienEcrire(p), boutonSupprimerPharmacie(p));
+    td.appendChild(groupe);
     tr.appendChild(td);
     corps.appendChild(tr);
 
@@ -1220,22 +1919,28 @@ function rendreAdmin() {
     main.appendChild(creer("div", "item-meta",
       "Inscrite le " + dateCourte(p.inscrit_le) + " · Connexion : " + derniere + " · " +
       formatNombre.format(p.nb_produits) + (p.nb_produits > 1 ? " produits" : " produit")));
-    li.append(main, boutonSupprimerPharmacie(p, true));
+    const actions = creer("div", "badges");
+    actions.append(lienEcrire(p), boutonSupprimerPharmacie(p));
+    main.appendChild(actions);
+    li.appendChild(main);
     cartes.appendChild(li);
   });
 }
 $("adm-search").addEventListener("input", rendreAdmin);
+$("adm-tri").addEventListener("change", rendreAdmin);
 
-function boutonSupprimerPharmacie(p, icone_seule) {
-  const b = creer("button", icone_seule ? "icone-btn" : "btn btn-danger btn-small", "");
+function lienEcrire(p) {
+  const a = creer("a", "btn btn-ghost btn-small lien-ecrire");
+  a.href = "mailto:" + encodeURIComponent(p.email || "") + "?subject=" + encodeURIComponent("JS Labo Pharmacie");
+  a.setAttribute("aria-label", "Écrire à " + p.nom);
+  a.append(icone("mail"), document.createTextNode("Écrire"));
+  return a;
+}
+
+function boutonSupprimerPharmacie(p) {
+  const b = creer("button", "btn btn-danger btn-small", "Supprimer");
   b.type = "button";
   b.setAttribute("aria-label", "Supprimer la pharmacie " + p.nom);
-  if (icone_seule) {
-    b.style.color = "var(--bad)";
-    b.appendChild(icone("trash"));
-  } else {
-    b.textContent = "Supprimer";
-  }
   b.addEventListener("click", () => supprimerPharmacie(p));
   return b;
 }
@@ -1244,24 +1949,22 @@ async function supprimerPharmacie(p) {
   const ok = await confirmer(
     "Supprimer cette pharmacie ?",
     "« " + p.nom + " » (" + (p.email || "sans e-mail") + ") sera supprimée définitivement avec son compte, ses produits et ses ventes. Cette action est irréversible.",
-    "Supprimer définitivement"
-  );
+    "Supprimer définitivement");
   if (!ok) return;
   message("adm-msg", "");
   const { error } = await sb.rpc("admin_supprimer_pharmacie", { p_id: p.id });
-  if (error) {
-    message("adm-msg", traduireErreur(error), "error");
-    return;
-  }
+  if (error) { message("adm-msg", traduireErreur(error), "error"); return; }
   toast("Pharmacie supprimée.", "ok");
   try { await chargerAdmin(); } catch (err) { message("adm-msg", traduireErreur(err), "error"); }
 }
 
 // ============================================================
-//  Démarrage
+//  10. DÉMARRAGE
 // ============================================================
 async function demarrer() {
-  // Réactions aux changements de session (autre onglet, expiration, lien de récupération)
+  appliquerTheme(themeActuel());
+
+  // Réactions aux changements de session (autre onglet, expiration, retour de Google, lien de récupération)
   sb.auth.onAuthStateChange((evenement, session) => {
     // On sort de la fonction avant tout appel à Supabase (évite un blocage).
     setTimeout(() => {
@@ -1270,13 +1973,20 @@ async function demarrer() {
         afficherVue("recovery");
       } else if (evenement === "SIGNED_OUT") {
         if (etat.uid || etat.pret) { reinitialiser(); afficherVue("auth"); }
-      } else if (evenement === "SIGNED_IN" && session && !modeRecuperation) {
+      } else if (evenement === "SIGNED_IN" && session && !modeRecuperation && !flux) {
         ouvrirSession(session);
       }
     }, 0);
   });
 
+  const dernier = lire("jsl-dernier", null);
   try {
+    if (!navigator.onLine && dernier && !dernier.admin) {
+      // Pas de réseau : on ouvre directement avec les dernières données de l'appareil
+      etat.uid = dernier.uid;
+      if (ouvrirHorsLigne(dernier.uid, dernier.email)) return;
+      etat.uid = null;
+    }
     const { data, error } = await sb.auth.getSession();
     if (error) throw error;
     if (modeRecuperation && data.session) {
@@ -1285,9 +1995,15 @@ async function demarrer() {
       await ouvrirSession(data.session);
     }
   } catch (err) {
+    if (dernier && !dernier.admin && ouvrirHorsLigne(dernier.uid, dernier.email)) return;
     afficherVue("auth");
     message("login-msg", traduireErreur(err), "error");
   }
+}
+
+// Application installable + ouverture sans internet
+if ("serviceWorker" in navigator) {
+  window.addEventListener("load", () => { navigator.serviceWorker.register("sw.js").catch(() => { /* ignoré */ }); });
 }
 
 demarrer();

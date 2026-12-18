@@ -567,6 +567,14 @@ select {
 }
 .toast.is-error { background: var(--bad); }
 
+/* Bandeau réseau (hors connexion / en attente d'envoi) */
+.bandeau-reseau {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 0 0 14px; padding: 12px 18px;
+  border-radius: 22px; background: var(--low-bg); color: var(--low-fg); font-size: 13.5px; font-weight: 600;
+}
+.bandeau-reseau.is-hors { background: var(--warn-bg); color: var(--warn-fg); }
+.dd-lignes li small { display: block; margin-top: 2px; font-weight: 400; color: var(--bad-fg); }
+
 /* ---------- 5. ADMINISTRATEUR ---------- */
 .admin-barre {
   position: sticky; top: 0; z-index: 20; display: flex; align-items: center; justify-content: space-between; gap: 12px;
@@ -707,3 +715,8 @@ dialog.dlg::backdrop { background: rgba(8, 56, 42, .5); -webkit-backdrop-filter:
   *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
   .view-loading .logo { animation: none; }
 }
+
+/* Liens du menu en thème sombre (plus fort que la couleur des liens) */
+:root[data-theme="sombre"] .app .nav a { color: var(--side-muted); }
+:root[data-theme="sombre"] .app .nav a:hover { color: #fff; }
+:root[data-theme="sombre"] .app .nav a[aria-current="page"] { color: #fff; }
